@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_helpers.dart';
 import '../../domain/usecases/cycle_predictor.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/confirm_delete_dialog.dart';
 import '../cycle/cycle_provider.dart';
 import '../profile/user_profile_provider.dart';
 import '../steps/steps_provider.dart';
@@ -406,9 +407,19 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                                   ),
                                 ),
                                 InkWell(
-                                  onTap: () => ref
-                                      .read(workoutProvider.notifier)
-                                      .deleteWorkout(w.id),
+                                  onTap: () async {
+                                    final confirmed =
+                                        await showConfirmDeleteDialog(
+                                          context,
+                                          title: 'Remove workout log?',
+                                          message:
+                                              'Remove "${w.type}" (${w.durationMinutes} min)?',
+                                        );
+                                    if (!confirmed) return;
+                                    await ref
+                                        .read(workoutProvider.notifier)
+                                        .deleteWorkout(w.id);
+                                  },
                                   child: Padding(
                                     padding: const EdgeInsets.only(top: 4),
                                     child: Text(

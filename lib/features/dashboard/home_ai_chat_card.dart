@@ -8,6 +8,7 @@ import '../../core/utils/date_helpers.dart';
 import '../../data/gemini/ai_chat_logger_service.dart';
 import '../../data/local/chat_history_store.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/confirm_delete_dialog.dart';
 import '../cycle/cycle_provider.dart';
 import '../cycle/lifestyle_provider.dart';
 import '../nutrition/nutrition_provider.dart';
@@ -338,7 +339,14 @@ class _HomeAiChatCardState extends ConsumerState<HomeAiChatCard> {
       iconColor: AppColors.primaryDark,
       trailing: _messages.isNotEmpty
           ? TextButton(
-              onPressed: () {
+              onPressed: () async {
+                final confirmed = await showConfirmDeleteDialog(
+                  context,
+                  title: 'Clear chat history?',
+                  message: 'This will remove your saved AI check-in messages.',
+                  confirmLabel: 'Clear',
+                );
+                if (!confirmed || !mounted) return;
                 setState(() => _messages.clear());
                 unawaited(ChatHistoryStore.clear(_historyKey));
               },

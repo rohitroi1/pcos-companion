@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_helpers.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/confirm_delete_dialog.dart';
 import 'weight_provider.dart';
 
 /// Weight Log screen emphasizing weekly moving average, with date picker and entry removal.
@@ -195,9 +196,18 @@ class WeightLogScreen extends ConsumerWidget {
                             color: AppColors.textHint,
                           ),
                           tooltip: 'Remove entry',
-                          onPressed: () => ref
-                              .read(weightProvider.notifier)
-                              .deleteWeight(e.id),
+                          onPressed: () async {
+                            final confirmed = await showConfirmDeleteDialog(
+                              context,
+                              title: 'Remove weight entry?',
+                              message:
+                                  'Remove ${e.weightKg.toStringAsFixed(1)} kg logged on ${DateHelpers.formatDate(e.date)}?',
+                            );
+                            if (!confirmed) return;
+                            await ref
+                                .read(weightProvider.notifier)
+                                .deleteWeight(e.id);
+                          },
                         ),
                       ],
                     ),

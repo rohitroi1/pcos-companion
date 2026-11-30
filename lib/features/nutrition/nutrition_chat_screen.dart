@@ -11,6 +11,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_helpers.dart';
 import '../../data/gemini/gemini_food_service.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/confirm_delete_dialog.dart';
 import '../../shared/widgets/macro_bar.dart';
 import '../../shared/widgets/progress_ring.dart';
 import '../cycle/cycle_provider.dart';
@@ -613,9 +614,18 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                             style: textTheme.bodySmall,
                           ),
                           InkWell(
-                            onTap: () => ref
-                                .read(nutritionProvider.notifier)
-                                .deleteMeal(meal.id),
+                            onTap: () async {
+                              final confirmed = await showConfirmDeleteDialog(
+                                context,
+                                title: 'Remove meal log?',
+                                message:
+                                    'Remove "${meal.description}" (${meal.totalCalories.round()} kcal)?',
+                              );
+                              if (!confirmed) return;
+                              await ref
+                                  .read(nutritionProvider.notifier)
+                                  .deleteMeal(meal.id);
+                            },
                             child: Text(
                               'Remove',
                               style: textTheme.bodySmall?.copyWith(
