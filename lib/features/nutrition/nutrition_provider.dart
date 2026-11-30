@@ -188,6 +188,26 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
     return 'snack';
   }
 
+  /// Resolves meal type from explicit keywords in [description] first,
+  /// falling back to [inferMealType] based on [time] when not specified.
+  static String resolveMealType(String? description, DateTime time) {
+    final lower = (description ?? '').toLowerCase();
+    if (RegExp(r'\bbreakfast\b|\bmorning meal\b').hasMatch(lower)) {
+      return 'breakfast';
+    }
+    if (RegExp(r'\blunch\b|\bafternoon meal\b').hasMatch(lower)) {
+      return 'lunch';
+    }
+    if (RegExp(r'\bdinner\b|\bsupper\b|\bnight meal\b').hasMatch(lower)) {
+      return 'dinner';
+    }
+    if (RegExp(r'\bsnack\b|\bpre-?gym\b|\bpost-?gym\b|\bevening shake\b')
+        .hasMatch(lower)) {
+      return 'snack';
+    }
+    return inferMealType(time);
+  }
+
   static ({
     double calories,
     double protein,
@@ -235,7 +255,7 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
     try {
       final now = DateTime.now();
       final effectiveDate = logDate ?? now;
-      final mealType = inferMealType(now);
+      final mealType = resolveMealType(trimmed, now);
       final analysis = await _gemini.analyzeFood(
         imageBytes: imageBytes,
         mimeType: mimeType,

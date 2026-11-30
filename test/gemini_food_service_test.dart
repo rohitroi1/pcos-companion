@@ -79,5 +79,21 @@ void main() {
       expect(NutritionNotifier.inferMealType(DateTime(2026, 11, 30, 17, 0)), 'snack');
       expect(NutritionNotifier.inferMealType(DateTime(2026, 11, 30, 20, 30)), 'dinner');
     });
+
+    test('resolveMealType honors explicit meal keywords over time of day', () {
+      final afternoon = DateTime(2026, 11, 30, 15, 0);
+      expect(
+        NutritionNotifier.resolveMealType('2 moong chillas for breakfast', afternoon),
+        'breakfast',
+      );
+      expect(
+        NutritionNotifier.resolveMealType('had dal khichdi for dinner', afternoon),
+        'dinner',
+      );
+      expect(
+        NutritionNotifier.resolveMealType('2 rotis and palak paneer', afternoon),
+        'lunch',
+      );
+    });
   });
 }
