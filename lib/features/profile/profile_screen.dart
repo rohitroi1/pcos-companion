@@ -455,7 +455,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       currentValue: calorieGoal,
                       unit: 'kcal',
                       helperText:
-                          'Calculated from ${weightKg.toStringAsFixed(0)} kg, ${heightCm.round()} cm, age $age & $activityLevel.',
+                          'Weight-loss target (~450 kcal deficit below maintenance) for ${weightKg.toStringAsFixed(0)} kg, ${heightCm.round()} cm, age $age & $activityLevel.',
                       suggestedValue: suggested.calories.toString(),
                       onSave: (v) => ref
                           .read(userProfileProvider.notifier)

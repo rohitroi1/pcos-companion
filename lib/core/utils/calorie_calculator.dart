@@ -63,7 +63,8 @@ abstract final class CalorieCalculator {
   }) {
     final bmr = calculateBMR(weightKg, heightCm, age);
     final tdee = calculateTDEE(bmr, activityLevel);
-    final calories = overrideCalories ?? (tdee - 250).round().clamp(1400, 2600);
+    // ~450 kcal daily deficit below TDEE for sustainable PCOS weight loss
+    final calories = overrideCalories ?? (tdee - 450).round().clamp(1250, 2400);
     final protein = (weightKg * 1.4).round().clamp(60, 140);
     final fat = ((calories * 0.28) / 9).round().clamp(40, 100);
     final carbs =

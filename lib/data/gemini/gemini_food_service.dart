@@ -68,6 +68,7 @@ class FoodAnalysisResult {
 ///
 /// Specialized in Indian vegetarian cuisine while supporting international dishes.
 class GeminiFoodService {
+  static const String _visionProModel = 'gemini-2.5-pro';
   static const String _primaryModel = 'gemini-2.5-flash';
   static const String _fallbackModel = 'gemini-2.5-flash-lite';
 
@@ -80,7 +81,7 @@ DIETARY CONTEXT:
 - She does NOT eat meat or fish. She may consume dairy and eggs occasionally.
 
 WHEN GIVEN A FOOD IMAGE OR DESCRIPTION:
-1. Identify each food item and estimate portion size (use standard Indian serving sizes for Indian food — e.g., 1 roti ≈ 30g, 1 katori dal ≈ 150ml).
+1. Identify each visible food item accurately and estimate realistic portion sizes using visual scale cues (plate diameter ~25–28 cm, katori ~150 ml, spoon/bowl size, piece count, thickness). Include approximate grams/ml in each item's `quantity` (e.g., "2 medium rotis (~60g)", "1 katori dal (~150g)").
 2. For Indian foods, account for typical cooking methods (oil/ghee tempering, butter on roti/naan, paneer gravies) — do not undercount fats.
 3. Flag foods that are high-glycemic or inflammatory for PCOS (refined maida, excess sugar, deep-fried items).
 4. Suggest a gentle, realistic PCOS-friendly swap or addition if helpful.
@@ -104,10 +105,11 @@ Return ONLY valid JSON matching this exact schema (no markdown code fences, no e
 }
 ''';
 
-  final List<GenerativeModel> _models;
+  final List<GenerativeModel> _textModels;
+  final List<GenerativeModel> _visionModels;
 
   GeminiFoodService({String? apiKey})
-      : _models = [
+      : _textModels = [
           for (final key in ApiKeys.resolveGeminiKeys(apiKey))
             for (final modelName in [_primaryModel, _fallbackModel])
               GenerativeModel(
@@ -119,7 +121,37 @@ Return ONLY valid JSON matching this exact schema (no markdown code fences, no e
                   responseMimeType: 'application/json',
                 ),
               ),
+        ],
+        _visionModels = [
+          for (final key in ApiKeys.resolveGeminiKeys(apiKey))
+            for (final modelName in [
+              _visionProModel,
+              _primaryModel,
+              _fallbackModel,
+            ])
+              GenerativeModel(
+                model: modelName,
+                apiKey: key,
+                systemInstruction: Content.system(_systemPrompt),
+                generationConfig: GenerationConfig(
+                  temperature: 0.2,
+                  responseMimeType: 'application/json',
+                ),
+              ),
         ];
+
+  static String _normalizeMime(String? raw) {
+    final lower = (raw ?? '').toLowerCase().trim();
+    if (lower == 'image/jpg') return 'image/jpeg';
+    if (lower == 'image/jpeg' ||
+        lower == 'image/png' ||
+        lower == 'image/webp' ||
+        lower == 'image/heic' ||
+        lower == 'image/heif') {
+      return lower;
+    }
+    return 'image/jpeg';
+  }
 
   /// Analyzes a meal from optional [imageBytes] and/or [description].
   Future<FoodAnalysisResult> analyzeFood({
@@ -133,16 +165,17 @@ Return ONLY valid JSON matching this exact schema (no markdown code fences, no e
       ..writeln(
         description != null && description.trim().isNotEmpty
             ? 'Food description: ${description.trim()}'
-            : 'Please identify all food items in this photo and estimate calories and macros.',
+            : 'Please carefully identify every food item in this photo, estimate accurate portion sizes in grams/pieces/katoris, and calculate calories and macros.',
       );
 
     final parts = <Part>[TextPart(promptText.toString())];
     if (imageBytes != null) {
-      parts.add(DataPart(mimeType ?? 'image/jpeg', imageBytes));
+      parts.add(DataPart(_normalizeMime(mimeType), imageBytes));
     }
 
+    final candidates = imageBytes != null ? _visionModels : _textModels;
     Object? lastError;
-    for (final model in _models) {
+    for (final model in candidates) {
       try {
         final response = await model.generateContent([Content.multi(parts)]);
         final text = response.text;

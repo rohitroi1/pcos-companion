@@ -54,19 +54,56 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
     super.dispose();
   }
 
+  String _detectImageMimeType(Uint8List bytes, String? rawMime, String name) {
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'image/png';
+    }
+    if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8) {
+      return 'image/jpeg';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+    final lower = (rawMime ?? '').toLowerCase().trim();
+    if (lower == 'image/jpg') return 'image/jpeg';
+    if (lower == 'image/jpeg' ||
+        lower == 'image/png' ||
+        lower == 'image/webp' ||
+        lower == 'image/heic' ||
+        lower == 'image/heif') {
+      return lower;
+    }
+    final ext = name.toLowerCase();
+    if (ext.endsWith('.png')) return 'image/png';
+    if (ext.endsWith('.webp')) return 'image/webp';
+    return 'image/jpeg';
+  }
+
   Future<void> _pickImage(ImageSource source) async {
     try {
       final file = await _picker.pickImage(
         source: source,
         maxWidth: 1024,
         maxHeight: 1024,
-        imageQuality: 80,
+        imageQuality: 85,
       );
       if (file == null) return;
       final bytes = await file.readAsBytes();
       setState(() {
         _pendingImageBytes = bytes;
-        _pendingMimeType = file.mimeType ?? 'image/jpeg';
+        _pendingMimeType = _detectImageMimeType(bytes, file.mimeType, file.name);
       });
     } catch (_) {
       if (mounted) {
