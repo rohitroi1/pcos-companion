@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/utils/date_helpers.dart';
 import '../../data/firestore/meal_repository.dart';
 import '../../data/gemini/gemini_food_service.dart';
+import '../../data/local/chat_history_store.dart';
 import '../../domain/models/meal_entry.dart';
 
 const _uuid = Uuid();
@@ -102,9 +103,46 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
   StreamSubscription<User?>? _authSub;
   StreamSubscription<List<MealEntry>>? _mealsSub;
 
+  static const String _chatHistoryKey = 'chat_history_food_assistant';
+
   NutritionNotifier(this._repository, this._gemini)
       : super(_buildInitialState()) {
     _initSync();
+    _loadChatHistory();
+  }
+
+  Future<void> _loadChatHistory() async {
+    final saved = await ChatHistoryStore.load(_chatHistoryKey);
+    if (saved.isEmpty) return;
+    final restored = saved
+        .map(
+          (e) => NutritionChatMessage(
+            id: e['id'] as String? ?? _uuid.v4(),
+            isUser: e['isUser'] as bool? ?? false,
+            text: e['text'] as String? ?? '',
+            timestamp: DateTime.tryParse(e['ts'] as String? ?? '') ??
+                DateTime.now(),
+            isError: e['isError'] as bool? ?? false,
+          ),
+        )
+        .toList();
+    state = state.copyWith(messages: [state.messages.first, ...restored]);
+  }
+
+  void _saveChatHistory(List<NutritionChatMessage> msgs) {
+    final toSave = msgs
+        .where((m) => m.id != 'welcome-msg')
+        .map(
+          (m) => {
+            'id': m.id,
+            'isUser': m.isUser,
+            'text': m.text,
+            'ts': m.timestamp.toIso8601String(),
+            'isError': m.isError,
+          },
+        )
+        .toList();
+    unawaited(ChatHistoryStore.save(_chatHistoryKey, toSave));
   }
 
   void _initSync() {
@@ -296,8 +334,9 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
         timestamp: now,
       );
 
+      final updatedMsgs = [...state.messages, aiMsg];
       state = state.copyWith(
-        messages: [...state.messages, aiMsg],
+        messages: updatedMsgs,
         meals: updatedMeals,
         selectedMealType: mealType,
         isAnalyzing: false,
@@ -307,6 +346,7 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
         todayFat: totals.fat,
         todayFiber: totals.fiber,
       );
+      _saveChatHistory(updatedMsgs);
 
       await _repository.saveMeal(meal);
     } catch (e) {

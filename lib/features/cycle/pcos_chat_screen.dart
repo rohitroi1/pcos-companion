@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../data/gemini/pcos_qa_service.dart';
+import '../../data/local/chat_history_store.dart';
 import '../nutrition/nutrition_provider.dart';
 import '../profile/user_profile_provider.dart';
 import '../profile/weight_provider.dart';
@@ -15,8 +18,25 @@ import 'lifestyle_provider.dart';
 class _QaMessage {
   final bool isUser;
   final String text;
+  final DateTime timestamp;
 
-  const _QaMessage({required this.isUser, required this.text});
+  _QaMessage({
+    required this.isUser,
+    required this.text,
+    DateTime? timestamp,
+  }) : timestamp = timestamp ?? DateTime.now();
+
+  Map<String, dynamic> toJson() => {
+        'isUser': isUser,
+        'text': text,
+        'ts': timestamp.toIso8601String(),
+      };
+
+  factory _QaMessage.fromJson(Map<String, dynamic> json) => _QaMessage(
+        isUser: json['isUser'] as bool? ?? false,
+        text: json['text'] as String? ?? '',
+        timestamp: DateTime.tryParse(json['ts'] as String? ?? ''),
+      );
 }
 
 /// Dedicated conversational AI screen for asking any PCOS, cycle, or lifestyle questions.
@@ -28,12 +48,13 @@ class PcosChatScreen extends ConsumerStatefulWidget {
 }
 
 class _PcosChatScreenState extends ConsumerState<PcosChatScreen> {
+  static const String _historyKey = 'chat_history_pcos_qa';
   final PcosQaService _service = PcosQaService();
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
 
   final List<_QaMessage> _messages = [
-    const _QaMessage(
+    _QaMessage(
       isUser: false,
       text:
           "Hi! 🌸 I'm your PCOS Companion AI. I can see your logged cycles, lifestyle check-ins (alcohol, marijuana, sleep, stress), workouts, nutrition, weight & steps — ask me why your period might be delayed or anything else!",
@@ -41,6 +62,26 @@ class _PcosChatScreenState extends ConsumerState<PcosChatScreen> {
   ];
 
   bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    final saved = await ChatHistoryStore.load(_historyKey);
+    if (!mounted || saved.isEmpty) return;
+    setState(() {
+      _messages.addAll(saved.map(_QaMessage.fromJson));
+    });
+    _scrollToBottom();
+  }
+
+  void _saveHistory() {
+    final toSave = _messages.skip(1).map((m) => m.toJson()).toList();
+    unawaited(ChatHistoryStore.save(_historyKey, toSave));
+  }
 
   static const List<String> _starterQuestions = [
     'Why is my period delayed based on my recent logs?',
@@ -257,6 +298,7 @@ class _PcosChatScreenState extends ConsumerState<PcosChatScreen> {
         _messages.add(_QaMessage(isUser: false, text: reply));
         _isLoading = false;
       });
+      _saveHistory();
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;

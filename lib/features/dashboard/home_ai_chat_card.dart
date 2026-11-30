@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_helpers.dart';
 import '../../data/gemini/ai_chat_logger_service.dart';
+import '../../data/local/chat_history_store.dart';
 import '../../shared/widgets/app_card.dart';
 import '../cycle/cycle_provider.dart';
 import '../cycle/lifestyle_provider.dart';
@@ -17,12 +20,31 @@ class _HomeChatMessage {
   final bool isUser;
   final String text;
   final List<String> loggedSummaries;
+  final DateTime timestamp;
 
-  const _HomeChatMessage({
+  _HomeChatMessage({
     required this.isUser,
     required this.text,
     this.loggedSummaries = const [],
-  });
+    DateTime? timestamp,
+  }) : timestamp = timestamp ?? DateTime.now();
+
+  Map<String, dynamic> toJson() => {
+        'isUser': isUser,
+        'text': text,
+        'loggedSummaries': loggedSummaries,
+        'ts': timestamp.toIso8601String(),
+      };
+
+  factory _HomeChatMessage.fromJson(Map<String, dynamic> json) =>
+      _HomeChatMessage(
+        isUser: json['isUser'] as bool? ?? false,
+        text: json['text'] as String? ?? '',
+        loggedSummaries: (json['loggedSummaries'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toList(),
+        timestamp: DateTime.tryParse(json['ts'] as String? ?? ''),
+      );
 }
 
 /// Proactive AI check-in & auto-logging chat card on the Homepage.
@@ -34,10 +56,36 @@ class HomeAiChatCard extends ConsumerStatefulWidget {
 }
 
 class _HomeAiChatCardState extends ConsumerState<HomeAiChatCard> {
+  static const String _historyKey = 'chat_history_home_checkin';
   final AiChatLoggerService _service = AiChatLoggerService();
   final TextEditingController _controller = TextEditingController();
   final List<_HomeChatMessage> _messages = [];
   bool _isSending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    final saved = await ChatHistoryStore.load(_historyKey);
+    if (!mounted || saved.isEmpty) return;
+    setState(() {
+      _messages
+        ..clear()
+        ..addAll(saved.map(_HomeChatMessage.fromJson));
+    });
+  }
+
+  void _saveHistory() {
+    unawaited(
+      ChatHistoryStore.save(
+        _historyKey,
+        _messages.map((m) => m.toJson()).toList(),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -166,6 +214,7 @@ class _HomeAiChatCardState extends ConsumerState<HomeAiChatCard> {
         );
         _isSending = false;
       });
+      _saveHistory();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -289,7 +338,10 @@ class _HomeAiChatCardState extends ConsumerState<HomeAiChatCard> {
       iconColor: AppColors.primaryDark,
       trailing: _messages.isNotEmpty
           ? TextButton(
-              onPressed: () => setState(() => _messages.clear()),
+              onPressed: () {
+                setState(() => _messages.clear());
+                unawaited(ChatHistoryStore.clear(_historyKey));
+              },
               child: const Text('Clear'),
             )
           : null,
