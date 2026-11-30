@@ -9,30 +9,36 @@
     android:gravity="center_vertical">
 
     <TextView
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="👟 Daily Steps"
         android:textColor="#4B7B6B"
-        android:textSize="12sp"
-        android:textStyle="bold" />
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:maxLines="1"
+        android:ellipsize="end" />
 
     <TextView
         android:id="@+id/tv_steps_count"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:text="0"
         android:textColor="#2D2226"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:textSize="28sp"
+        android:textStyle="bold"
+        android:maxLines="1"
+        android:ellipsize="end" />
 
     <TextView
         android:id="@+id/tv_steps_goal"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="4dp"
         android:text="of 8,000 goal · 0 kcal"
         android:textColor="#6B5B61"
-        android:textSize="11sp" />
+        android:textSize="13sp"
+        android:maxLines="2"
+        android:ellipsize="end" />
 
 </LinearLayout>

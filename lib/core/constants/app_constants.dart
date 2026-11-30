@@ -2,7 +2,7 @@
 abstract final class AppConstants {
   static const String appName = 'PCOS Companion';
   static const String appVersion = '1.0.0';
-  static const int appBuildNumber = 11;
+  static const int appBuildNumber = 12;
 
   // ── Default Daily Goals ───────────────────────────────────
   static const int defaultStepGoal = 8000;
