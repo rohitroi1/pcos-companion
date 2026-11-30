@@ -33,6 +33,45 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _notificationsEnabled = true;
   bool _useMetricUnits = true;
 
+  Future<void> _editWeight(double currentKg) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => InputDialog(
+        title: 'Update Weight',
+        initialValue: currentKg.toStringAsFixed(1),
+        labelText: 'Weight (kg)',
+        suffixText: 'kg',
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      ),
+    );
+    final parsed = result != null ? double.tryParse(result) : null;
+    if (parsed != null && parsed >= 25 && parsed <= 250) {
+      await ref
+          .read(userProfileProvider.notifier)
+          .updateFields(weightKg: parsed);
+      await ref.read(weightProvider.notifier).logWeight(parsed);
+    }
+  }
+
+  Future<void> _editHeight(double currentCm) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => InputDialog(
+        title: 'Update Height',
+        initialValue: currentCm.round().toString(),
+        labelText: 'Height (cm)',
+        suffixText: 'cm',
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      ),
+    );
+    final parsed = result != null ? double.tryParse(result) : null;
+    if (parsed != null && parsed >= 100 && parsed <= 230) {
+      await ref
+          .read(userProfileProvider.notifier)
+          .updateFields(heightCm: parsed);
+    }
+  }
+
   Future<void> _editNumberGoal({
     required String title,
     required int currentValue,
@@ -348,15 +387,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
             const SizedBox(height: 12),
 
-            // Stats Row
+            // Stats Row (Weight & Height are tappable to edit)
             Row(
               children: [
                 Expanded(
-                  child: _StatMiniCard(label: 'Weight', value: weightDisplay),
+                  child: _StatMiniCard(
+                    label: 'Weight',
+                    value: weightDisplay,
+                    onTap: () => _editWeight(weightKg),
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: _StatMiniCard(label: 'Height', value: heightDisplay),
+                  child: _StatMiniCard(
+                    label: 'Height',
+                    value: heightDisplay,
+                    onTap: () => _editHeight(heightCm),
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -669,19 +716,39 @@ class _SectionHeader extends StatelessWidget {
 class _StatMiniCard extends StatelessWidget {
   final String label;
   final String value;
+  final VoidCallback? onTap;
 
-  const _StatMiniCard({required this.label, required this.value});
+  const _StatMiniCard({
+    required this.label,
+    required this.value,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     return AppCard(
+      onTap: onTap,
       padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
       child: Column(
         children: [
           Text(value, style: textTheme.titleMedium),
           const SizedBox(height: 4),
-          Text(label, style: textTheme.bodySmall),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: textTheme.bodySmall),
+              if (onTap != null) ...[
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.edit_outlined,
+                  size: 12,
+                  color: AppColors.primaryDark,
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );

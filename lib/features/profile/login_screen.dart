@@ -84,8 +84,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     } on FirebaseAuthException catch (e) {
       if (mounted) {
+        final msg = (e.message ?? '').toLowerCase().contains('certificate hash')
+            ? 'Google Sign-In requires adding this APK\'s SHA-1 fingerprint in Firebase Console (or use Email & Password).'
+            : _friendlyAuthError(e);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_friendlyAuthError(e))),
+          SnackBar(content: Text(msg)),
         );
       }
     } catch (_) {
@@ -111,8 +114,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     } on FirebaseAuthException catch (e) {
       if (mounted) {
+        final msg = (e.message ?? '').toLowerCase().contains('certificate hash')
+            ? 'Google Sign-In requires adding this APK\'s SHA-1 fingerprint in Firebase Console (or use Email & Password).'
+            : _friendlyAuthError(e);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_friendlyAuthError(e))),
+          SnackBar(content: Text(msg)),
         );
       }
     } catch (_) {
