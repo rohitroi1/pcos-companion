@@ -1,0 +1,40 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "pcos-fitness-app-f0b62",
+          "appId": "1:821173513146:android:247e0c3009e51cfda80b83",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "pcos-fitness-app-f0b62",
+          "configurations": {
+            "android": "1:821173513146:android:247e0c3009e51cfda80b83",
+            "ios": "1:821173513146:ios:cfae2dff8bcc2b15a80b83",
+            "web": "1:821173513146:web:35ca1ac3491bd109a80b83"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "hosting": {
+    "public": "build/web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

@@ -1,0 +1,1115 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:table_calendar/table_calendar.dart';
+
+import '../../core/constants/app_constants.dart';
+import '../../core/constants/pcos_food_suggestions.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/utils/date_helpers.dart';
+import '../../data/gemini/gemini_food_service.dart';
+import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/macro_bar.dart';
+import '../../shared/widgets/progress_ring.dart';
+import '../cycle/cycle_provider.dart';
+import '../profile/user_profile_provider.dart';
+import 'nutrition_provider.dart';
+
+/// Phase 4: AI Nutrition Chatbot & Daily Meal/Macro Log.
+class NutritionChatScreen extends ConsumerStatefulWidget {
+  const NutritionChatScreen({super.key});
+
+  @override
+  ConsumerState<NutritionChatScreen> createState() =>
+      _NutritionChatScreenState();
+}
+
+class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
+  final TextEditingController _textController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  final ImagePicker _picker = ImagePicker();
+
+  Uint8List? _pendingImageBytes;
+  String? _pendingMimeType;
+  DateTime _selectedLogDate = DateTime.now();
+  DateTime _selectedMealsDay = DateTime.now();
+  DateTime _focusedMealsDay = DateTime.now();
+  CalendarFormat _mealsCalendarFormat = CalendarFormat.twoWeeks;
+  String _selectedSuggestionCategory = 'All';
+  int _planRotationOffset = 0;
+
+  static const List<String> _quickPrompts = [
+    '2 rotis with palak paneer',
+    '1 bowl poha with peanuts',
+    'Avocado toast on sourdough',
+    'Masala dosa with sambar',
+  ];
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final file = await _picker.pickImage(
+        source: source,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 80,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      setState(() {
+        _pendingImageBytes = bytes;
+        _pendingMimeType = file.mimeType ?? 'image/jpeg';
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not access camera/gallery')),
+        );
+      }
+    }
+  }
+
+  Future<void> _send([String? overrideText]) async {
+    final text = overrideText ?? _textController.text;
+    final img = _pendingImageBytes;
+    final mime = _pendingMimeType;
+
+    if (text.trim().isEmpty && img == null) return;
+
+    _textController.clear();
+    setState(() {
+      _pendingImageBytes = null;
+      _pendingMimeType = null;
+    });
+
+    await ref.read(nutritionProvider.notifier).sendFoodMessage(
+          text: text,
+          imageBytes: img,
+          mimeType: mime,
+          logDate: DateHelpers.isToday(_selectedLogDate)
+              ? DateTime.now()
+              : DateTime(
+                  _selectedLogDate.year,
+                  _selectedLogDate.month,
+                  _selectedLogDate.day,
+                  DateTime.now().hour,
+                  DateTime.now().minute,
+                ),
+        );
+
+    if (_scrollController.hasClients) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    }
+  }
+
+  String _capitalize(String s) =>
+      s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+  @override
+  Widget build(BuildContext context) {
+    final nutritionState = ref.watch(nutritionProvider);
+
+    return DefaultTabController(
+      length: 4,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('AI Food Assistant'),
+          bottom: const TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: [
+              Tab(text: 'AI Chat'),
+              Tab(text: 'Meals & Macros'),
+              Tab(text: 'Suggested Food'),
+              Tab(text: 'Foods to Avoid'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            _buildChatTab(context, nutritionState),
+            _buildMealsTab(context, nutritionState),
+            _buildSuggestedFoodTab(context),
+            _buildFoodsToAvoidTab(context),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChatTab(BuildContext context, NutritionState state) {
+    final textTheme = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Column(
+      children: [
+        // Chat Messages
+        Expanded(
+          child: ListView.builder(
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            itemCount: state.messages.length + (state.isAnalyzing ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (index == state.messages.length) {
+                return _TypingBubble(isDark: isDark);
+              }
+              final msg = state.messages[index];
+              return _ChatBubble(message: msg, isDark: isDark);
+            },
+          ),
+        ),
+
+        // Quick Prompts when chat just started
+        if (state.messages.length <= 1)
+          SizedBox(
+            height: 40,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              itemCount: _quickPrompts.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, idx) {
+                final prompt = _quickPrompts[idx];
+                return ActionChip(
+                  label: Text(prompt, style: textTheme.bodySmall),
+                  onPressed: state.isAnalyzing ? null : () => _send(prompt),
+                );
+              },
+            ),
+          ),
+
+        // Pending image preview
+        if (_pendingImageBytes != null)
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            alignment: Alignment.centerLeft,
+            child: Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.memory(
+                    _pendingImageBytes!,
+                    width: 72,
+                    height: 72,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                Positioned(
+                  top: 2,
+                  right: 2,
+                  child: GestureDetector(
+                    onTap: () => setState(() {
+                      _pendingImageBytes = null;
+                      _pendingMimeType = null;
+                    }),
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        color: Colors.black54,
+                        shape: BoxShape.circle,
+                      ),
+                      padding: const EdgeInsets.all(2),
+                      child: const Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        // Log date selector bar (allows backdating meals)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Row(
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.calendar_today_outlined, size: 15),
+                label: Text(
+                  DateHelpers.isToday(_selectedLogDate)
+                      ? 'Logging for: Today'
+                      : 'Logging for: ${DateHelpers.formatShortDate(_selectedLogDate)}',
+                  style: textTheme.bodySmall,
+                ),
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _selectedLogDate,
+                    firstDate: DateTime.now().subtract(const Duration(days: 90)),
+                    lastDate: DateTime.now(),
+                  );
+                  if (picked != null) {
+                    setState(() => _selectedLogDate = picked);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+
+        // Input Bar
+        SafeArea(
+          top: false,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.surfaceDark : AppColors.surface,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 10,
+                  offset: const Offset(0, -2),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.camera_alt_outlined),
+                  tooltip: 'Take meal photo',
+                  onPressed: state.isAnalyzing
+                      ? null
+                      : () => _pickImage(ImageSource.camera),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.photo_library_outlined),
+                  tooltip: 'Choose from gallery',
+                  onPressed: state.isAnalyzing
+                      ? null
+                      : () => _pickImage(ImageSource.gallery),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _textController,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => state.isAnalyzing ? null : _send(),
+                    decoration: const InputDecoration(
+                      hintText: 'Describe food or add photo...',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  onPressed: state.isAnalyzing ? null : () => _send(),
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppColors.accent,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.send_rounded, size: 20),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMealsTab(BuildContext context, NutritionState state) {
+    final textTheme = Theme.of(context).textTheme;
+    final profile = ref.watch(userProfileProvider).valueOrNull;
+    final calorieGoal = profile?.calorieGoal ?? AppConstants.defaultCalorieGoal;
+    final proteinGoal =
+        (profile?.proteinGoal ?? AppConstants.defaultProteinGoal).toDouble();
+    final carbsGoal =
+        (profile?.carbsGoal ?? AppConstants.defaultCarbsGoal).toDouble();
+    final fatGoal =
+        (profile?.fatGoal ?? AppConstants.defaultFatGoal).toDouble();
+    final fiberGoal = profile?.fiberGoal ?? AppConstants.defaultFiberGoal;
+
+    bool sameDay(DateTime a, DateTime b) =>
+        a.year == b.year && a.month == b.month && a.day == b.day;
+
+    final selectedMeals =
+        state.meals.where((m) => sameDay(m.date, _selectedMealsDay)).toList();
+    final selCal = selectedMeals.fold(0.0, (s, m) => s + m.totalCalories);
+    final selProt = selectedMeals.fold(0.0, (s, m) => s + m.protein);
+    final selCarbs = selectedMeals.fold(0.0, (s, m) => s + m.carbs);
+    final selFat = selectedMeals.fold(0.0, (s, m) => s + m.fat);
+    final selFiber = selectedMeals.fold(0.0, (s, m) => s + m.fiber);
+    final progress = (selCal / calorieGoal).clamp(0.0, 1.0);
+
+    // Compute 30-day logged average
+    final cutoff30 = DateTime.now().subtract(const Duration(days: 30));
+    final meals30 = state.meals.where((m) => !m.date.isBefore(cutoff30));
+    final daysMap30 = <String, double>{};
+    for (final m in meals30) {
+      final key = DateHelpers.formatIsoDate(m.date);
+      daysMap30[key] = (daysMap30[key] ?? 0) + m.totalCalories;
+    }
+    final avg30Cal = daysMap30.isEmpty
+        ? 0
+        : (daysMap30.values.reduce((a, b) => a + b) / daysMap30.length).round();
+
+    final dayTitle = DateHelpers.isToday(_selectedMealsDay)
+        ? "Today's Nutrition"
+        : 'Nutrition · ${DateHelpers.formatShortDate(_selectedMealsDay)}';
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Calendar for browsing past weeks & months
+          AppCard(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+            child: TableCalendar<Object?>(
+              firstDay: DateTime.now().subtract(const Duration(days: 365)),
+              lastDay: DateTime.now(),
+              focusedDay: _focusedMealsDay,
+              calendarFormat: _mealsCalendarFormat,
+              availableCalendarFormats: const {
+                CalendarFormat.month: 'Month',
+                CalendarFormat.twoWeeks: '2 Weeks',
+              },
+              onFormatChanged: (f) => setState(() => _mealsCalendarFormat = f),
+              daysOfWeekHeight: 26,
+              rowHeight: 40,
+              selectedDayPredicate: (day) => sameDay(day, _selectedMealsDay),
+              onDaySelected: (selected, focused) {
+                setState(() {
+                  _selectedMealsDay = selected;
+                  _focusedMealsDay = focused;
+                });
+              },
+              eventLoader: (day) =>
+                  state.meals.any((m) => sameDay(m.date, day)) ? [1] : const [],
+              headerStyle: HeaderStyle(
+                titleCentered: true,
+                titleTextStyle: textTheme.titleSmall!,
+                formatButtonShowsNext: false,
+              ),
+              calendarStyle: CalendarStyle(
+                outsideDaysVisible: false,
+                todayDecoration: BoxDecoration(
+                  color: AppColors.secondary.withValues(alpha: 0.25),
+                  shape: BoxShape.circle,
+                ),
+                selectedDecoration: const BoxDecoration(
+                  color: AppColors.secondaryDark,
+                  shape: BoxShape.circle,
+                ),
+                markerDecoration: const BoxDecoration(
+                  color: AppColors.primaryDark,
+                  shape: BoxShape.circle,
+                ),
+                markersMaxCount: 1,
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Daily Calorie Ring + Macros Card
+          AppCard(
+            title: dayTitle,
+            icon: Icons.pie_chart_rounded,
+            iconColor: AppColors.secondaryDark,
+            trailing: daysMap30.isNotEmpty
+                ? Text(
+                    '30d avg: $avg30Cal kcal',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                : null,
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    ProgressRing(
+                      progress: progress,
+                      size: 92,
+                      strokeWidth: 9,
+                      primaryColor: AppColors.secondaryDark,
+                      secondaryColor: AppColors.secondary,
+                      child: Text(
+                        '${(progress * 100).round()}%',
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 18),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${selCal.round()} kcal',
+                            style: textTheme.headlineSmall,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'of $calorieGoal kcal daily goal',
+                            style: textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Fiber: ${selFiber.round()}g / ${fiberGoal}g',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: AppColors.secondaryDark,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                MacroBar(
+                  label: 'Protein',
+                  current: selProt,
+                  goal: proteinGoal,
+                  color: AppColors.secondaryDark,
+                ),
+                const SizedBox(height: 12),
+                MacroBar(
+                  label: 'Carbs',
+                  current: selCarbs,
+                  goal: carbsGoal,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(height: 12),
+                MacroBar(
+                  label: 'Fat',
+                  current: selFat,
+                  goal: fatGoal,
+                  color: AppColors.accent,
+                ),
+                const SizedBox(height: 12),
+                MacroBar(
+                  label: 'Fiber',
+                  current: selFiber,
+                  goal: fiberGoal.toDouble(),
+                  color: AppColors.secondary,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          Text(
+            DateHelpers.isToday(_selectedMealsDay)
+                ? 'Logged Meals Today'
+                : 'Meals on ${DateHelpers.formatShortDate(_selectedMealsDay)}',
+            style: textTheme.titleMedium,
+          ),
+          const SizedBox(height: 10),
+          if (selectedMeals.isEmpty)
+            AppCard(
+              child: Text(
+                DateHelpers.isToday(_selectedMealsDay)
+                    ? 'No meals logged yet today — switch to AI Chat to snap a photo or type what you ate!'
+                    : 'No meals logged on ${DateHelpers.formatShortDate(_selectedMealsDay)}.',
+              ),
+            )
+          else
+            ...selectedMeals.map((meal) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: AppCard(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.secondaryLight.withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              _capitalize(meal.mealType),
+                              style: textTheme.labelSmall?.copyWith(
+                                color: AppColors.secondaryDark,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            DateHelpers.formatTime(meal.date),
+                            style: textTheme.bodySmall,
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${meal.totalCalories.round()} kcal',
+                            style: textTheme.titleMedium?.copyWith(
+                              color: AppColors.accentDark,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(meal.description, style: textTheme.bodyLarge),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'P: ${meal.protein.round()}g · C: ${meal.carbs.round()}g · F: ${meal.fat.round()}g',
+                            style: textTheme.bodySmall,
+                          ),
+                          InkWell(
+                            onTap: () => ref
+                                .read(nutritionProvider.notifier)
+                                .deleteMeal(meal.id),
+                            child: Text(
+                              'Remove',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: AppColors.textHint,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSuggestedFoodTab(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final currentPhase = ref.watch(cycleProvider).prediction.currentPhase;
+    final profile = ref.watch(userProfileProvider).valueOrNull;
+    final targetCal = profile?.calorieGoal ?? AppConstants.defaultCalorieGoal;
+    final targetP = profile?.proteinGoal ?? AppConstants.defaultProteinGoal;
+    final targetC = profile?.carbsGoal ?? AppConstants.defaultCarbsGoal;
+    final targetF = profile?.fatGoal ?? AppConstants.defaultFatGoal;
+    final targetFib = profile?.fiberGoal ?? AppConstants.defaultFiberGoal;
+
+    const baseCal = 1630;
+    final scale = (targetCal / baseCal).clamp(0.85, 1.35);
+
+    const categories = ['All', 'Breakfast', 'Lunch & Dinner', 'Snacks & Drinks'];
+
+    final now = DateTime.now();
+    final dayOfYear = now.difference(DateTime(now.year, 1, 1)).inDays;
+    final activePlan =
+        PcosFoodSuggestions.planForDay(dayOfYear + _planRotationOffset);
+
+    final baseFiltered = PcosFoodSuggestions.items.where((item) {
+      if (_selectedSuggestionCategory == 'All') return true;
+      return item.category == _selectedSuggestionCategory;
+    }).toList();
+    final shift = baseFiltered.isEmpty
+        ? 0
+        : (dayOfYear + _planRotationOffset) % baseFiltered.length;
+    final rotated = [
+      ...baseFiltered.sublist(shift),
+      ...baseFiltered.sublist(0, shift),
+    ];
+    final filtered = rotated
+      ..sort((a, b) {
+        final aMatch = a.bestPhase == currentPhase ? 0 : 1;
+        final bMatch = b.bestPhase == currentPhase ? 0 : 1;
+        return aMatch.compareTo(bMatch);
+      });
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Full-Day Diet Plan matched to her Calorie & Macro Goals
+          AppCard(
+            title: 'Your Full-Day PCOS Diet Plan',
+            icon: Icons.restaurant_menu_rounded,
+            iconColor: AppColors.primaryDark,
+            trailing: TextButton.icon(
+              onPressed: () => setState(() => _planRotationOffset++),
+              icon: const Icon(Icons.shuffle_rounded, size: 16),
+              label: const Text('Shuffle'),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Tailored to your $targetCal kcal goal · ${targetP}g P · ${targetC}g C · ${targetF}g F · ${targetFib}g Fiber (rotates daily + 1 scoop Whole Truth Protein).',
+                  style: textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                ...activePlan.map((slot) {
+                  final scaledCal = (slot.calories * scale).round();
+                  final scaledP = (slot.protein * scale).round();
+                  final scaledC = (slot.carbs * scale).round();
+                  final scaledF = (slot.fat * scale).round();
+                  final scaledFib = (slot.fiber * scale).round();
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.background.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            slot.timeLabel,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: AppColors.primaryDark,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(slot.mealName, style: textTheme.titleMedium),
+                          const SizedBox(height: 4),
+                          Text(slot.portionDetails, style: textTheme.bodySmall),
+                          const SizedBox(height: 4),
+                          Text(
+                            '$scaledCal kcal · ${scaledP}g P · ${scaledC}g C · ${scaledF}g F · ${scaledFib}g Fiber',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: AppColors.secondaryDark,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            slot.pcosBenefit,
+                            style: textTheme.bodySmall?.copyWith(fontSize: 11.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          Text(
+            'More Recipes & Swaps 🌿',
+            style: textTheme.titleLarge,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Everyday home-cooked & Indian ingredients chosen for insulin balance and hormone support.',
+            style: textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: categories.map((cat) {
+                final selected = _selectedSuggestionCategory == cat;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(cat),
+                    selected: selected,
+                    selectedColor: AppColors.secondaryLight,
+                    onSelected: (_) =>
+                        setState(() => _selectedSuggestionCategory = cat),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          ...filtered.map((item) {
+            final isPhaseMatch = item.bestPhase == currentPhase;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: AppCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(item.name, style: textTheme.titleMedium),
+                        ),
+                        if (isPhaseMatch)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryLight.withValues(alpha: 0.5),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              'Great for your phase',
+                              style: textTheme.labelSmall?.copyWith(
+                                color: AppColors.primaryDark,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${item.category} · ${item.approxNutrition}',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: AppColors.secondaryDark,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Why for PCOS:',
+                      style: textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(item.whyPcos, style: textTheme.bodySmall),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Quick Recipe:',
+                      style: textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(item.quickRecipe, style: textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFoodsToAvoidTab(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppCard(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.info_outline_rounded,
+                  color: AppColors.accentDark,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Limiting these foods helps reduce insulin spikes, inflammation, and hormonal cravings — no perfection required, just smart swaps!',
+                    style: textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...PcosFoodSuggestions.foodsToAvoid.map((item) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: AppCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          color: AppColors.accentDark,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(item.name, style: textTheme.titleMedium),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      item.category,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: AppColors.accentDark,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text('Why limit with PCOS', style: textTheme.labelLarge),
+                    const SizedBox(height: 2),
+                    Text(item.whyAvoid, style: textTheme.bodySmall),
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.secondary.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Better Swap ✓',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: AppColors.secondaryDark,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(item.betterSwap, style: textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChatBubble extends StatelessWidget {
+  final NutritionChatMessage message;
+  final bool isDark;
+
+  const _ChatBubble({required this.message, required this.isDark});
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final isUser = message.isUser;
+    final bubbleBg = isUser
+        ? (isDark ? AppColors.surfaceDark : Colors.white)
+        : (isDark
+            ? AppColors.secondaryDark.withValues(alpha: 0.22)
+            : AppColors.secondaryLight.withValues(alpha: 0.42));
+
+    return Align(
+      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.all(14),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.84,
+        ),
+        decoration: BoxDecoration(
+          color: bubbleBg,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(18),
+            topRight: const Radius.circular(18),
+            bottomLeft: Radius.circular(isUser ? 18 : 4),
+            bottomRight: Radius.circular(isUser ? 4 : 18),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (message.imageBytes != null) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.memory(
+                  message.imageBytes!,
+                  height: 150,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            Text(message.text, style: textTheme.bodyMedium),
+            if (message.loggedMeal != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Auto-logged as ${message.loggedMeal!.mealType[0].toUpperCase()}${message.loggedMeal!.mealType.substring(1)}',
+                style: textTheme.labelSmall?.copyWith(
+                  color: AppColors.secondaryDark,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            if (message.analysis != null) ...[
+              const SizedBox(height: 12),
+              _AnalysisSummaryCard(analysis: message.analysis!),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AnalysisSummaryCard extends StatelessWidget {
+  final FoodAnalysisResult analysis;
+
+  const _AnalysisSummaryCard({required this.analysis});
+
+  Color _giColor(String gi) {
+    return switch (gi) {
+      'low' => AppColors.success,
+      'high' => AppColors.error,
+      _ => AppColors.warning,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final giColor = _giColor(analysis.glycemicIndex);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).brightness == Brightness.dark
+            ? AppColors.surfaceDark
+            : Colors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${analysis.totalCalories.round()} kcal',
+                style: textTheme.titleLarge?.copyWith(
+                  color: AppColors.accentDark,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: giColor.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'GI: ${analysis.glycemicIndex.toUpperCase()}',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: giColor,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Protein ${analysis.totalProtein.round()}g · Carbs ${analysis.totalCarbs.round()}g · Fat ${analysis.totalFat.round()}g · Fiber ${analysis.totalFiber.round()}g',
+            style: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          if (analysis.items.isNotEmpty) ...[
+            const Divider(height: 16),
+            ...analysis.items.map(
+              (item) => Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${item.name} (${item.quantity})',
+                        style: textTheme.bodySmall,
+                      ),
+                    ),
+                    Text(
+                      '${item.calories.round()} kcal',
+                      style: textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (analysis.suggestion != null &&
+              analysis.suggestion!.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '💡 Swap idea: ${analysis.suggestion}',
+              style: textTheme.bodySmall?.copyWith(
+                color: AppColors.secondaryDark,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TypingBubble extends StatelessWidget {
+  final bool isDark;
+
+  const _TypingBubble({required this.isDark});
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: isDark
+              ? AppColors.secondaryDark.withValues(alpha: 0.22)
+              : AppColors.secondaryLight.withValues(alpha: 0.42),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 10),
+            Text('Analyzing your meal...'),
+          ],
+        ),
+      ),
+    );
+  }
+}

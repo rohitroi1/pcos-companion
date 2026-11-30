@@ -1,0 +1,59 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:pcos_companion/core/utils/data_exporter.dart';
+import 'package:pcos_companion/domain/models/weight_entry.dart';
+import 'package:pcos_companion/features/profile/weight_provider.dart';
+
+void main() {
+  group('WeightNotifier.computeMovingAverage', () {
+    test('smooths daily weight fluctuations over a 7-entry window', () {
+      final base = DateTime(2026, 11, 20);
+      final weights = [64.0, 63.0, 63.5, 62.5];
+      final entries = List.generate(
+        weights.length,
+        (i) => WeightEntry(
+          id: '$i',
+          userId: 'u1',
+          date: base.add(Duration(days: i)),
+          weightKg: weights[i],
+        ),
+      );
+
+      final avgs = WeightNotifier.computeMovingAverage(entries);
+      expect(avgs.length, 4);
+      expect(avgs[0], 64.0);
+      expect(avgs[1], 63.5);
+      expect(avgs[3], 63.25);
+    });
+  });
+
+  group('DataExporter', () {
+    test('exports valid JSON and CSV strings', () {
+      final weights = [
+        WeightEntry(
+          id: '1',
+          userId: 'u1',
+          date: DateTime(2026, 11, 29),
+          weightKg: 62.2,
+        ),
+      ];
+
+      final jsonStr = DataExporter.toJson(
+        cycles: const [],
+        workouts: const [],
+        meals: const [],
+        weights: weights,
+        todaySteps: 7000,
+      );
+      final csvStr = DataExporter.toCsv(
+        workouts: const [],
+        meals: const [],
+        weights: weights,
+      );
+
+      expect(jsonStr.contains('"todaySteps": 7000'), isTrue);
+      expect(jsonStr.contains('62.2'), isTrue);
+      expect(csvStr.contains('weight,2026-11-29,weight,62.2,kg'), isTrue);
+    });
+  });
+}

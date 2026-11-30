@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedPartner(uid) {
+      return isSignedIn() &&
+          exists(/databases/$(database)/documents/users/$(uid)/partnerAccess/$(request.auth.uid));
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isVerifiedPartner(uid);
+      allow write: if isOwner(uid);
+
+      match /partnerAccess/{partnerUid} {
+        allow read, delete: if isOwner(uid) || isOwner(partnerUid);
+        allow create, update: if isOwner(partnerUid) &&
+            request.resource.data.code is string &&
+            get(/databases/$(database)/documents/partnerCodes/$(request.resource.data.code)).data.ownerUid == uid;
+      }
+
+      match /cycles/{docId} {
+        allow read: if isOwner(uid) || isVerifiedPartner(uid);
+        allow write: if isOwner(uid);
+      }
+
+      match /meals/{docId} {
+        allow read: if isOwner(uid) || isVerifiedPartner(uid);
+        allow write: if isOwner(uid);
+      }
+
+      match /workouts/{docId} {
+        allow read: if isOwner(uid) || isVerifiedPartner(uid);
+        allow write: if isOwner(uid);
+      }
+
+      match /weights/{docId} {
+        allow read: if isOwner(uid) || isVerifiedPartner(uid);
+        allow write: if isOwner(uid);
+      }
+
+      match /lifestyle/{docId} {
+        allow read: if isOwner(uid) || isVerifiedPartner(uid);
+        allow write: if isOwner(uid);
+      }
+
+      match /steps/{docId} {
+        allow read: if isOwner(uid) || isVerifiedPartner(uid);
+        allow write: if isOwner(uid);
+      }
+    }
+
+    match /partnerCodes/{code} {
+      // Allow exact-code lookup only for authenticated users; never allow listing all codes.
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+  }
+}

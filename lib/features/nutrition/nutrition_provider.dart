@@ -1,0 +1,369 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/utils/date_helpers.dart';
+import '../../data/firestore/meal_repository.dart';
+import '../../data/gemini/gemini_food_service.dart';
+import '../../domain/models/meal_entry.dart';
+
+const _uuid = Uuid();
+
+/// Provides [MealRepository] instance.
+final mealRepositoryProvider = Provider<MealRepository>((ref) {
+  return MealRepository();
+});
+
+/// Provides [GeminiFoodService] instance.
+final geminiFoodServiceProvider = Provider<GeminiFoodService>((ref) {
+  return GeminiFoodService();
+});
+
+/// Chat message item displayed in the AI Nutrition Chatbot.
+class NutritionChatMessage {
+  final String id;
+  final bool isUser;
+  final String text;
+  final Uint8List? imageBytes;
+  final FoodAnalysisResult? analysis;
+  final MealEntry? loggedMeal;
+  final DateTime timestamp;
+  final bool isError;
+
+  const NutritionChatMessage({
+    required this.id,
+    required this.isUser,
+    required this.text,
+    this.imageBytes,
+    this.analysis,
+    this.loggedMeal,
+    required this.timestamp,
+    this.isError = false,
+  });
+}
+
+/// State for AI nutrition chat, today's meals, and daily macro totals.
+class NutritionState {
+  final List<NutritionChatMessage> messages;
+  final List<MealEntry> meals;
+  final String selectedMealType;
+  final bool isAnalyzing;
+  final double todayCalories;
+  final double todayProtein;
+  final double todayCarbs;
+  final double todayFat;
+  final double todayFiber;
+
+  const NutritionState({
+    required this.messages,
+    required this.meals,
+    required this.selectedMealType,
+    this.isAnalyzing = false,
+    required this.todayCalories,
+    required this.todayProtein,
+    required this.todayCarbs,
+    required this.todayFat,
+    required this.todayFiber,
+  });
+
+  NutritionState copyWith({
+    List<NutritionChatMessage>? messages,
+    List<MealEntry>? meals,
+    String? selectedMealType,
+    bool? isAnalyzing,
+    double? todayCalories,
+    double? todayProtein,
+    double? todayCarbs,
+    double? todayFat,
+    double? todayFiber,
+  }) {
+    return NutritionState(
+      messages: messages ?? this.messages,
+      meals: meals ?? this.meals,
+      selectedMealType: selectedMealType ?? this.selectedMealType,
+      isAnalyzing: isAnalyzing ?? this.isAnalyzing,
+      todayCalories: todayCalories ?? this.todayCalories,
+      todayProtein: todayProtein ?? this.todayProtein,
+      todayCarbs: todayCarbs ?? this.todayCarbs,
+      todayFat: todayFat ?? this.todayFat,
+      todayFiber: todayFiber ?? this.todayFiber,
+    );
+  }
+}
+
+/// Manages AI food analysis, chat history, and daily meal/macro tracking.
+class NutritionNotifier extends StateNotifier<NutritionState> {
+  final MealRepository _repository;
+  final GeminiFoodService _gemini;
+  StreamSubscription<User?>? _authSub;
+  StreamSubscription<List<MealEntry>>? _mealsSub;
+
+  NutritionNotifier(this._repository, this._gemini)
+      : super(_buildInitialState()) {
+    _initSync();
+  }
+
+  void _initSync() {
+    if (Firebase.apps.isEmpty) return;
+    if (FirebaseAuth.instance.currentUser != null) {
+      _subscribeMeals();
+    }
+    _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (user != null) {
+        _subscribeMeals();
+      } else {
+        _mealsSub?.cancel();
+        _mealsSub = null;
+        state = state.copyWith(
+          meals: const [],
+          todayCalories: 0,
+          todayProtein: 0,
+          todayCarbs: 0,
+          todayFat: 0,
+          todayFiber: 0,
+        );
+      }
+    });
+  }
+
+  void _subscribeMeals() {
+    _mealsSub?.cancel();
+    _mealsSub = _repository.watchMeals().listen(
+      (remote) {
+        final totals = calculateTodayTotals(remote);
+        state = state.copyWith(
+          meals: remote,
+          todayCalories: totals.calories,
+          todayProtein: totals.protein,
+          todayCarbs: totals.carbs,
+          todayFat: totals.fat,
+          todayFiber: totals.fiber,
+        );
+      },
+      onError: (_) {
+        // Keep current state when offline.
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    _mealsSub?.cancel();
+    super.dispose();
+  }
+
+  static NutritionState _buildInitialState() {
+    return NutritionState(
+      messages: [
+        NutritionChatMessage(
+          id: 'welcome-msg',
+          isUser: false,
+          text:
+              'Hi! 🌸 Snap a photo of your meal or tell me what you ate (like "2 rotis with palak paneer" or "avocado toast") — I\'ll estimate calories, macros, and auto-file it by time of day.',
+          timestamp: DateTime.now(),
+        ),
+      ],
+      meals: const [],
+      selectedMealType: inferMealType(DateTime.now()),
+      todayCalories: 0,
+      todayProtein: 0,
+      todayCarbs: 0,
+      todayFat: 0,
+      todayFiber: 0,
+    );
+  }
+
+  /// Automatically infers meal type from the local time of day.
+  static String inferMealType(DateTime time) {
+    final hour = time.hour;
+    if (hour >= 5 && hour < 11) return 'breakfast';
+    if (hour >= 11 && hour < 16) return 'lunch';
+    if (hour >= 16 && hour < 19) return 'snack';
+    if (hour >= 19) return 'dinner';
+    return 'snack';
+  }
+
+  static ({
+    double calories,
+    double protein,
+    double carbs,
+    double fat,
+    double fiber,
+  }) calculateTodayTotals(List<MealEntry> meals) {
+    final today = meals.where((m) => DateHelpers.isToday(m.date));
+    return (
+      calories: today.fold(0.0, (s, m) => s + m.totalCalories),
+      protein: today.fold(0.0, (s, m) => s + m.protein),
+      carbs: today.fold(0.0, (s, m) => s + m.carbs),
+      fat: today.fold(0.0, (s, m) => s + m.fat),
+      fiber: today.fold(0.0, (s, m) => s + m.fiber),
+    );
+  }
+
+  void setMealType(String mealType) {
+    state = state.copyWith(selectedMealType: mealType);
+  }
+
+  /// Sends food text and/or image to Gemini and auto-logs the meal for [logDate] (defaults to now).
+  Future<void> sendFoodMessage({
+    String? text,
+    Uint8List? imageBytes,
+    String? mimeType,
+    DateTime? logDate,
+  }) async {
+    final trimmed = text?.trim() ?? '';
+    if (trimmed.isEmpty && imageBytes == null) return;
+
+    final userMsg = NutritionChatMessage(
+      id: _uuid.v4(),
+      isUser: true,
+      text: trimmed.isNotEmpty ? trimmed : 'Shared a meal photo',
+      imageBytes: imageBytes,
+      timestamp: DateTime.now(),
+    );
+
+    state = state.copyWith(
+      messages: [...state.messages, userMsg],
+      isAnalyzing: true,
+    );
+
+    try {
+      final now = DateTime.now();
+      final effectiveDate = logDate ?? now;
+      final mealType = inferMealType(now);
+      final analysis = await _gemini.analyzeFood(
+        imageBytes: imageBytes,
+        mimeType: mimeType,
+        description: trimmed.isNotEmpty ? trimmed : null,
+        mealType: mealType,
+      );
+
+      final summaryDescription = trimmed.isNotEmpty
+          ? trimmed
+          : analysis.items.map((i) => i.name).join(', ');
+
+      final meal = MealEntry(
+        id: _uuid.v4(),
+        userId: FirebaseAuth.instance.currentUser?.uid ?? 'local',
+        date: effectiveDate,
+        mealType: mealType,
+        description: summaryDescription.isNotEmpty ? summaryDescription : 'Logged meal',
+        totalCalories: analysis.totalCalories,
+        protein: analysis.totalProtein,
+        carbs: analysis.totalCarbs,
+        fat: analysis.totalFat,
+        fiber: analysis.totalFiber,
+        items: analysis.items,
+        pcosNotes: analysis.pcosNotes,
+        glycemicIndex: analysis.glycemicIndex,
+        createdAt: now,
+      );
+
+      final updatedMeals = [meal, ...state.meals];
+      final totals = calculateTodayTotals(updatedMeals);
+
+      final aiMsg = NutritionChatMessage(
+        id: _uuid.v4(),
+        isUser: false,
+        text: analysis.pcosNotes,
+        analysis: analysis,
+        loggedMeal: meal,
+        timestamp: now,
+      );
+
+      state = state.copyWith(
+        messages: [...state.messages, aiMsg],
+        meals: updatedMeals,
+        selectedMealType: mealType,
+        isAnalyzing: false,
+        todayCalories: totals.calories,
+        todayProtein: totals.protein,
+        todayCarbs: totals.carbs,
+        todayFat: totals.fat,
+        todayFiber: totals.fiber,
+      );
+
+      await _repository.saveMeal(meal);
+    } catch (e) {
+      final errMsg = NutritionChatMessage(
+        id: _uuid.v4(),
+        isUser: false,
+        text:
+            'Sorry, I couldn\'t analyze that right now ($e). Please check your internet connection and try again.',
+        timestamp: DateTime.now(),
+        isError: true,
+      );
+      state = state.copyWith(
+        messages: [...state.messages, errMsg],
+        isAnalyzing: false,
+      );
+    }
+  }
+
+  /// Logs a pre-parsed meal (e.g. from the Homepage AI Check-in Chat).
+  Future<void> logParsedMeal({
+    required DateTime date,
+    required String mealType,
+    required String description,
+    required double totalCalories,
+    required double protein,
+    required double carbs,
+    required double fat,
+    required double fiber,
+  }) async {
+    final now = DateTime.now();
+    final meal = MealEntry(
+      id: _uuid.v4(),
+      userId: FirebaseAuth.instance.currentUser?.uid ?? 'local',
+      date: date,
+      mealType: mealType,
+      description: description,
+      totalCalories: totalCalories,
+      protein: protein,
+      carbs: carbs,
+      fat: fat,
+      fiber: fiber,
+      createdAt: now,
+    );
+    final updatedMeals = [meal, ...state.meals];
+    final totals = calculateTodayTotals(updatedMeals);
+    state = state.copyWith(
+      meals: updatedMeals,
+      todayCalories: totals.calories,
+      todayProtein: totals.protein,
+      todayCarbs: totals.carbs,
+      todayFat: totals.fat,
+      todayFiber: totals.fiber,
+    );
+    await _repository.saveMeal(meal);
+  }
+
+  /// Removes a logged meal by [mealId].
+  Future<void> deleteMeal(String mealId) async {
+    final updatedMeals = state.meals.where((m) => m.id != mealId).toList();
+    final totals = calculateTodayTotals(updatedMeals);
+    state = state.copyWith(
+      meals: updatedMeals,
+      todayCalories: totals.calories,
+      todayProtein: totals.protein,
+      todayCarbs: totals.carbs,
+      todayFat: totals.fat,
+      todayFiber: totals.fiber,
+    );
+    await _repository.deleteMeal(mealId);
+  }
+}
+
+/// Global Riverpod provider for AI nutrition tracking state.
+final nutritionProvider =
+    StateNotifierProvider<NutritionNotifier, NutritionState>((ref) {
+  return NutritionNotifier(
+    ref.watch(mealRepositoryProvider),
+    ref.watch(geminiFoodServiceProvider),
+  );
+});

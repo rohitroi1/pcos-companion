@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "821173513146",
+    "project_id": "pcos-fitness-app-f0b62",
+    "storage_bucket": "pcos-fitness-app-f0b62.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:821173513146:android:247e0c3009e51cfda80b83",
+        "android_client_info": {
+          "package_name": "com.pcoscompanion.pcos_companion"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "821173513146-em0kub8d11ckr22kockchqkhtdiatck2.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCdyQxv5lio_mMgHzIegqLK_9ppsLr25cU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "821173513146-em0kub8d11ckr22kockchqkhtdiatck2.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
