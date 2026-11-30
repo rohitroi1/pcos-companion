@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../data/updates/app_update_service.dart';
 
 /// Responsive navigation shell: bottom [NavigationBar] on mobile,
 /// [NavigationRail] + centered content on tablet/web screens (>= 768 px).
@@ -19,14 +18,6 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) AppUpdateService.checkAndPrompt(context);
-    });
-  }
-
   void _onTap(int index) {
     widget.navigationShell.goBranch(
       index,
