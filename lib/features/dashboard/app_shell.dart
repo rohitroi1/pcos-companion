@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../data/updates/app_update_service.dart';
 
 /// Responsive navigation shell: bottom [NavigationBar] on mobile,
 /// [NavigationRail] + centered content on tablet/web screens (>= 768 px).
-class AppShell extends StatelessWidget {
+class AppShell extends StatefulWidget {
   final StatefulNavigationShell navigationShell;
 
   const AppShell({
@@ -13,10 +14,23 @@ class AppShell extends StatelessWidget {
     required this.navigationShell,
   });
 
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService.checkAndPrompt(context);
+    });
+  }
+
   void _onTap(int index) {
-    navigationShell.goBranch(
+    widget.navigationShell.goBranch(
       index,
-      initialLocation: index == navigationShell.currentIndex,
+      initialLocation: index == widget.navigationShell.currentIndex,
     );
   }
 
@@ -31,7 +45,7 @@ class AppShell extends StatelessWidget {
         body: Row(
           children: [
             NavigationRail(
-              selectedIndex: navigationShell.currentIndex,
+              selectedIndex: widget.navigationShell.currentIndex,
               onDestinationSelected: _onTap,
               labelType: NavigationRailLabelType.all,
               backgroundColor:
@@ -89,7 +103,7 @@ class AppShell extends StatelessWidget {
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 720),
-                  child: navigationShell,
+                  child: widget.navigationShell,
                 ),
               ),
             ),
@@ -99,7 +113,7 @@ class AppShell extends StatelessWidget {
     }
 
     return Scaffold(
-      body: navigationShell,
+      body: widget.navigationShell,
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: isDark ? AppColors.surfaceDark : AppColors.surface,
@@ -113,7 +127,7 @@ class AppShell extends StatelessWidget {
         ),
         child: SafeArea(
           child: NavigationBar(
-            selectedIndex: navigationShell.currentIndex,
+            selectedIndex: widget.navigationShell.currentIndex,
             onDestinationSelected: _onTap,
             backgroundColor: Colors.transparent,
             elevation: 0,

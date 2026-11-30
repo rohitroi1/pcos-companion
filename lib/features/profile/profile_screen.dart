@@ -10,6 +10,7 @@ import '../../core/theme/theme_provider.dart';
 import '../../core/utils/calorie_calculator.dart';
 import '../../core/utils/data_exporter.dart';
 import '../../data/notifications/notification_service.dart';
+import '../../data/updates/app_update_service.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/input_dialog.dart';
 import '../cycle/cycle_provider.dart';
@@ -554,6 +555,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     title: const Text('Health Connect & Samsung Health'),
                     trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                     onTap: () => context.push('/steps'),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.system_update_rounded,
+                      color: AppColors.primaryDark,
+                    ),
+                    title: const Text('Check for App Update'),
+                    subtitle: Text(
+                      'v${AppConstants.appVersion} (Build ${AppConstants.appBuildNumber})',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                    onTap: () =>
+                        AppUpdateService.checkAndPrompt(context, manual: true),
                   ),
                 ],
               ),
