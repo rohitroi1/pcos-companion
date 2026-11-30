@@ -102,35 +102,72 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  Future<void> _handleGoogleSignIn() async {
-    setState(() => _isLoading = true);
+  Future<void> _handleForgotPassword() async {
+    final resetController = TextEditingController(
+      text: _emailController.text.trim(),
+    );
+    final email = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset Password'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Enter your email address and we will send you a password reset link.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: resetController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                hintText: 'you@example.com',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, resetController.text.trim()),
+            child: const Text('Send Reset Link'),
+          ),
+        ],
+      ),
+    );
+    resetController.dispose();
+
+    if (email == null || email.isEmpty || !email.contains('@')) return;
     try {
-      final cred = await FirebaseAuth.instance.signInWithProvider(
-        GoogleAuthProvider(),
-      );
-      final user = cred.user;
-      if (user != null) {
-        await _navigateAfterAuth(user);
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Password reset email sent to $email. Check your inbox (and spam).',
+            ),
+          ),
+        );
       }
     } on FirebaseAuthException catch (e) {
       if (mounted) {
-        final msg = (e.message ?? '').toLowerCase().contains('certificate hash')
-            ? 'Google Sign-In requires adding this APK\'s SHA-1 fingerprint in Firebase Console (or use Email & Password).'
-            : _friendlyAuthError(e);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg)),
+          SnackBar(content: Text(_friendlyAuthError(e))),
         );
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Google sign-in unavailable here — try Email & Password.'),
+            content: Text('Could not send reset email. Please try again.'),
           ),
         );
       }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -229,7 +266,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 24),
+                    if (!_isSignUp)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _isLoading ? null : _handleForgotPassword,
+                          child: const Text('Forgot Password?'),
+                        ),
+                      )
+                    else
+                      const SizedBox(height: 16),
+                    const SizedBox(height: 8),
 
                     // Submit
                     SizedBox(
@@ -249,39 +296,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
-
-                    // Divider
-                    Row(
-                      children: [
-                        const Expanded(child: Divider()),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Text(
-                            'or',
-                            style: textTheme.bodySmall,
-                          ),
-                        ),
-                        const Expanded(child: Divider()),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Google Sign-In
-                    SizedBox(
-                      height: 52,
-                      child: OutlinedButton.icon(
-                        onPressed: _isLoading ? null : _handleGoogleSignIn,
-                        icon: const Icon(Icons.g_mobiledata_rounded, size: 28),
-                        label: const Text('Continue with Google'),
-                        style: OutlinedButton.styleFrom(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                          side: const BorderSide(color: AppColors.divider),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
 
                     // Toggle login / signup
                     Row(
