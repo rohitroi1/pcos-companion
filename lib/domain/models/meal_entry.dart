@@ -8,6 +8,7 @@ class FoodItem {
   final double protein;
   final double carbs;
   final double fat;
+  final double fiber;
 
   const FoodItem({
     required this.name,
@@ -16,6 +17,7 @@ class FoodItem {
     required this.protein,
     required this.carbs,
     required this.fat,
+    this.fiber = 0.0,
   });
 
   FoodItem copyWith({
@@ -25,6 +27,7 @@ class FoodItem {
     double? protein,
     double? carbs,
     double? fat,
+    double? fiber,
   }) {
     return FoodItem(
       name: name ?? this.name,
@@ -33,6 +36,7 @@ class FoodItem {
       protein: protein ?? this.protein,
       carbs: carbs ?? this.carbs,
       fat: fat ?? this.fat,
+      fiber: fiber ?? this.fiber,
     );
   }
 
@@ -44,6 +48,7 @@ class FoodItem {
       'protein': protein,
       'carbs': carbs,
       'fat': fat,
+      'fiber': fiber,
     };
   }
 
@@ -55,6 +60,7 @@ class FoodItem {
       protein: (json['protein'] as num?)?.toDouble() ?? 0.0,
       carbs: (json['carbs'] as num?)?.toDouble() ?? 0.0,
       fat: (json['fat'] as num?)?.toDouble() ?? 0.0,
+      fiber: (json['fiber'] as num?)?.toDouble() ?? 0.0,
     );
   }
 }
@@ -74,6 +80,7 @@ class MealEntry {
   final double fiber;
   final List<FoodItem> items;
   final String? pcosNotes;
+  final String? suggestion;
   final String? glycemicIndex;
   final bool isManuallyEdited;
   final DateTime createdAt;
@@ -92,6 +99,7 @@ class MealEntry {
     this.fiber = 0.0,
     this.items = const [],
     this.pcosNotes,
+    this.suggestion,
     this.glycemicIndex,
     this.isManuallyEdited = false,
     required this.createdAt,
@@ -111,6 +119,7 @@ class MealEntry {
     double? fiber,
     List<FoodItem>? items,
     String? pcosNotes,
+    String? suggestion,
     String? glycemicIndex,
     bool? isManuallyEdited,
     DateTime? createdAt,
@@ -129,6 +138,7 @@ class MealEntry {
       fiber: fiber ?? this.fiber,
       items: items ?? this.items,
       pcosNotes: pcosNotes ?? this.pcosNotes,
+      suggestion: suggestion ?? this.suggestion,
       glycemicIndex: glycemicIndex ?? this.glycemicIndex,
       isManuallyEdited: isManuallyEdited ?? this.isManuallyEdited,
       createdAt: createdAt ?? this.createdAt,
@@ -150,6 +160,7 @@ class MealEntry {
       'fiber': fiber,
       'items': items.map((i) => i.toJson()).toList(),
       'pcosNotes': pcosNotes,
+      'suggestion': suggestion,
       'glycemicIndex': glycemicIndex,
       'isManuallyEdited': isManuallyEdited,
       'createdAt': Timestamp.fromDate(createdAt),
@@ -174,6 +185,7 @@ class MealEntry {
               .toList() ??
           const [],
       pcosNotes: json['pcosNotes'] as String?,
+      suggestion: json['suggestion'] as String?,
       glycemicIndex: json['glycemicIndex'] as String?,
       isManuallyEdited: json['isManuallyEdited'] as bool? ?? false,
       createdAt: _parseDate(json['createdAt']) ?? DateTime.now(),

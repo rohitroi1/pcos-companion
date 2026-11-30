@@ -318,6 +318,7 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
         fiber: analysis.totalFiber,
         items: analysis.items,
         pcosNotes: analysis.pcosNotes,
+        suggestion: analysis.suggestion,
         glycemicIndex: analysis.glycemicIndex,
         createdAt: now,
       );

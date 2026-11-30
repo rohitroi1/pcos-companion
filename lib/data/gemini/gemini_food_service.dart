@@ -38,21 +38,42 @@ class FoodAnalysisResult {
         .map((e) => FoodItem.fromJson(e as Map<String, dynamic>))
         .toList();
 
+    final sumCalories = items.fold<double>(0.0, (s, i) => s + i.calories);
+    final sumProtein = items.fold<double>(0.0, (s, i) => s + i.protein);
+    final sumCarbs = items.fold<double>(0.0, (s, i) => s + i.carbs);
+    final sumFat = items.fold<double>(0.0, (s, i) => s + i.fat);
+    final sumFiber = items.fold<double>(0.0, (s, i) => s + i.fiber);
+
+    double pickTotal(double raw, double itemSum) {
+      if (items.isNotEmpty && itemSum > 0) {
+        if (raw <= 0 || (raw - itemSum).abs() > itemSum * 0.15) {
+          return itemSum;
+        }
+      }
+      return raw > 0 ? raw : itemSum;
+    }
+
+    final rawCalories = (json['totalCalories'] as num?)?.toDouble() ?? 0.0;
+    final rawProtein = (json['totalProtein'] as num?)?.toDouble() ??
+        (json['protein_g'] as num?)?.toDouble() ??
+        0.0;
+    final rawCarbs = (json['totalCarbs'] as num?)?.toDouble() ??
+        (json['carbs_g'] as num?)?.toDouble() ??
+        0.0;
+    final rawFat = (json['totalFat'] as num?)?.toDouble() ??
+        (json['fat_g'] as num?)?.toDouble() ??
+        0.0;
+    final rawFiber = (json['totalFiber'] as num?)?.toDouble() ??
+        (json['fiber_g'] as num?)?.toDouble() ??
+        0.0;
+
     return FoodAnalysisResult(
       items: items,
-      totalCalories: (json['totalCalories'] as num?)?.toDouble() ?? 0.0,
-      totalProtein: (json['totalProtein'] as num?)?.toDouble() ??
-          (json['protein_g'] as num?)?.toDouble() ??
-          0.0,
-      totalCarbs: (json['totalCarbs'] as num?)?.toDouble() ??
-          (json['carbs_g'] as num?)?.toDouble() ??
-          0.0,
-      totalFat: (json['totalFat'] as num?)?.toDouble() ??
-          (json['fat_g'] as num?)?.toDouble() ??
-          0.0,
-      totalFiber: (json['totalFiber'] as num?)?.toDouble() ??
-          (json['fiber_g'] as num?)?.toDouble() ??
-          0.0,
+      totalCalories: pickTotal(rawCalories, sumCalories),
+      totalProtein: pickTotal(rawProtein, sumProtein),
+      totalCarbs: pickTotal(rawCarbs, sumCarbs),
+      totalFat: pickTotal(rawFat, sumFat),
+      totalFiber: pickTotal(rawFiber, sumFiber),
       glycemicIndex: (json['glycemicIndex'] as String? ?? 'medium').toLowerCase(),
       pcosNotes: json['pcosNotes'] as String? ??
           'Logged! Keep focusing on balanced protein and fiber.',
@@ -73,25 +94,27 @@ class GeminiFoodService {
   static const String _fallbackModel = 'gemini-2.5-flash-lite';
 
   static const String _systemPrompt = '''
-You are a warm, encouraging nutrition assistant for a vegetarian woman managing PCOS.
+You are a precision clinical nutritionist and warm PCOS nutrition assistant for a vegetarian woman.
 
 DIETARY CONTEXT:
-- She is primarily vegetarian and eats mostly Indian cuisine (dal, roti, sabzi, rice, dosa, idli, paratha, paneer dishes, curd, poha, upma, khichdi, etc.).
-- She also enjoys international foods like pizza, pasta, avocado toast, salads, smoothies, etc.
+- She is primarily vegetarian and eats mostly Indian cuisine (dal, roti, sabzi, rice, dosa, idli, paratha, paneer dishes, curd, poha, upma, khichdi, etc.) as well as international foods (pizza, pasta, avocado toast, salads, smoothies, etc.).
 - She does NOT eat meat or fish. She may consume dairy and eggs occasionally.
 
-WHEN GIVEN A FOOD IMAGE OR DESCRIPTION:
-1. Identify each visible food item accurately and estimate realistic portion sizes using visual scale cues (plate diameter ~25–28 cm, katori ~150 ml, spoon/bowl size, piece count, thickness). Include approximate grams/ml in each item's `quantity` (e.g., "2 medium rotis (~60g)", "1 katori dal (~150g)").
-2. For Indian foods, account for typical cooking methods (oil/ghee tempering, butter on roti/naan, paneer gravies) — do not undercount fats.
-3. Flag foods that are high-glycemic or inflammatory for PCOS (refined maida, excess sugar, deep-fried items).
-4. Suggest a gentle, realistic PCOS-friendly swap or addition if helpful.
-5. Be warm, concise, and never judgmental or shaming.
+ACCURACY & PORTION RULES (CRITICAL):
+1. Itemize EVERY distinct food or beverage separately in `items` — never lump multiple foods (e.g., "2 rotis, dal, and curd") into a single item.
+2. Estimate realistic COOKED portion weights using visual scale cues (standard dinner plate ~26 cm, katori ~150 ml, glass ~250 ml, tbsp ~15 ml) or standard Indian serving sizes, and state the grams/ml in `quantity` (e.g., "2 medium phulkas (~60g)", "1 katori cooked dal (~150g)").
+3. Use IFCT (Indian Food Composition Tables) and USDA cooked-food values (never raw dry grain calories for cooked rice/dal/oats):
+   - Cooked rice ~130 kcal / 100g; cooked dal ~110–130 kcal / 100g depending on tadka; 1 medium whole-wheat phulka (~30g) ~85–90 kcal; 1 medium stuffed paratha (~100g) ~260–320 kcal.
+4. Account for hidden cooking fats (oil/ghee tempering, butter on roti/naan, cream/cashew/paneer gravies, salad dressings) inside each relevant item's `fat` and `calories`.
+5. Calculate `fiber` accurately for every single item (whole grains, dals, vegetables, fruits, nuts, seeds).
+6. Ensure internal math consistency: for each item, `calories` must align with `~ (4 * protein) + (4 * carbs) + (9 * fat)` (with minor adjustment for dietary fiber), and `totalCalories`, `totalProtein`, `totalCarbs`, `totalFat`, `totalFiber` MUST equal the exact sum of all `items`.
+7. Flag high-glycemic or inflammatory items for PCOS (refined maida, added sugar, deep-fried foods) and provide a practical, gentle PCOS-friendly `suggestion` (swap or pairing).
 
 OUTPUT FORMAT:
 Return ONLY valid JSON matching this exact schema (no markdown code fences, no extra text):
 {
   "items": [
-    { "name": "string", "quantity": "string", "calories": number, "protein": number, "carbs": number, "fat": number }
+    { "name": "string", "quantity": "string", "calories": number, "protein": number, "carbs": number, "fat": number, "fiber": number }
   ],
   "totalCalories": number,
   "totalProtein": number,
@@ -111,13 +134,17 @@ Return ONLY valid JSON matching this exact schema (no markdown code fences, no e
   GeminiFoodService({String? apiKey})
       : _textModels = [
           for (final key in ApiKeys.resolveGeminiKeys(apiKey))
-            for (final modelName in [_primaryModel, _fallbackModel])
+            for (final modelName in [
+              _visionProModel,
+              _primaryModel,
+              _fallbackModel,
+            ])
               GenerativeModel(
                 model: modelName,
                 apiKey: key,
                 systemInstruction: Content.system(_systemPrompt),
                 generationConfig: GenerationConfig(
-                  temperature: 0.2,
+                  temperature: 0.1,
                   responseMimeType: 'application/json',
                 ),
               ),
@@ -134,7 +161,7 @@ Return ONLY valid JSON matching this exact schema (no markdown code fences, no e
                 apiKey: key,
                 systemInstruction: Content.system(_systemPrompt),
                 generationConfig: GenerationConfig(
-                  temperature: 0.2,
+                  temperature: 0.1,
                   responseMimeType: 'application/json',
                 ),
               ),

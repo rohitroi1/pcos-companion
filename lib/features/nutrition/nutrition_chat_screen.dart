@@ -40,6 +40,7 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
   CalendarFormat _mealsCalendarFormat = CalendarFormat.twoWeeks;
   String _selectedSuggestionCategory = 'All';
   int _planRotationOffset = 0;
+  final Set<String> _expandedMealIds = <String>{};
 
   static const List<String> _quickPrompts = [
     '2 rotis with palak paneer',
@@ -563,10 +564,25 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
             )
           else
             ...selectedMeals.map((meal) {
+              final hasDetails = meal.items.isNotEmpty ||
+                  (meal.pcosNotes?.trim().isNotEmpty ?? false) ||
+                  (meal.suggestion?.trim().isNotEmpty ?? false);
+              final isExpanded =
+                  hasDetails && _expandedMealIds.contains(meal.id);
+
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: AppCard(
                   padding: const EdgeInsets.all(16),
+                  onTap: hasDetails
+                      ? () => setState(() {
+                            if (isExpanded) {
+                              _expandedMealIds.remove(meal.id);
+                            } else {
+                              _expandedMealIds.add(meal.id);
+                            }
+                          })
+                      : null,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -578,7 +594,8 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.secondaryLight.withValues(alpha: 0.45),
+                              color: AppColors.secondaryLight
+                                  .withValues(alpha: 0.45),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
@@ -601,6 +618,16 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                               color: AppColors.accentDark,
                             ),
                           ),
+                          if (hasDetails) ...[
+                            const SizedBox(width: 4),
+                            Icon(
+                              isExpanded
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                              size: 20,
+                              color: AppColors.textHint,
+                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 8),
@@ -609,10 +636,13 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'P: ${meal.protein.round()}g · C: ${meal.carbs.round()}g · F: ${meal.fat.round()}g',
-                            style: textTheme.bodySmall,
+                          Expanded(
+                            child: Text(
+                              'P: ${meal.protein.round()}g · C: ${meal.carbs.round()}g · F: ${meal.fat.round()}g · Fib: ${meal.fiber.round()}g',
+                              style: textTheme.bodySmall,
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           InkWell(
                             onTap: () async {
                               final confirmed = await showConfirmDeleteDialog(
@@ -635,6 +665,88 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                           ),
                         ],
                       ),
+                      if (isExpanded) ...[
+                        const Divider(height: 20),
+                        if (meal.items.isNotEmpty) ...[
+                          Text(
+                            'Item Breakdown',
+                            style: textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.secondaryDark,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          ...meal.items.map(
+                            (item) => Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          item.quantity.trim().isNotEmpty
+                                              ? '${item.name} (${item.quantity})'
+                                              : item.name,
+                                          style: textTheme.bodyMedium?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '${item.calories.round()} kcal',
+                                        style: textTheme.bodySmall?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.accentDark,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'P: ${item.protein.round()}g · C: ${item.carbs.round()}g · F: ${item.fat.round()}g · Fib: ${item.fiber.round()}g',
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: AppColors.textHint,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (meal.pcosNotes != null &&
+                            meal.pcosNotes!.trim().isNotEmpty) ...[
+                          if (meal.items.isNotEmpty) const SizedBox(height: 4),
+                          Text(
+                            meal.pcosNotes!,
+                            style: textTheme.bodySmall,
+                          ),
+                        ],
+                        if (meal.suggestion != null &&
+                            meal.suggestion!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppColors.secondaryLight
+                                  .withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '💡 Suggestion: ${meal.suggestion}',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: AppColors.secondaryDark,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ],
                   ),
                 ),
@@ -1088,20 +1200,33 @@ class _AnalysisSummaryCard extends StatelessWidget {
             const Divider(height: 16),
             ...analysis.items.map(
               (item) => Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        '${item.name} (${item.quantity})',
-                        style: textTheme.bodySmall,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${item.name} (${item.quantity})',
+                            style: textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${item.calories.round()} kcal',
+                          style: textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                     Text(
-                      '${item.calories.round()} kcal',
-                      style: textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
+                      'P ${item.protein.round()}g · C ${item.carbs.round()}g · F ${item.fat.round()}g · Fib ${item.fiber.round()}g',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: AppColors.textHint,
                       ),
                     ),
                   ],
