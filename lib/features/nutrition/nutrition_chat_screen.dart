@@ -10,12 +10,14 @@ import '../../core/constants/pcos_food_suggestions.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_helpers.dart';
 import '../../data/gemini/gemini_food_service.dart';
+import '../../domain/models/meal_entry.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/confirm_delete_dialog.dart';
 import '../../shared/widgets/macro_bar.dart';
 import '../../shared/widgets/progress_ring.dart';
 import '../cycle/cycle_provider.dart';
 import '../profile/user_profile_provider.dart';
+import 'edit_meal_sheet.dart';
 import 'nutrition_provider.dart';
 
 /// Phase 4: AI Nutrition Chatbot & Daily Meal/Macro Log.
@@ -97,9 +99,9 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
     try {
       final file = await _picker.pickImage(
         source: source,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 85,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 90,
       );
       if (file == null) return;
       final bytes = await file.readAsBytes();
@@ -159,6 +161,19 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
   String _capitalize(String s) =>
       s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
+  Future<void> _editMeal(MealEntry meal) async {
+    final latest = ref
+            .read(nutritionProvider)
+            .meals
+            .cast<MealEntry?>()
+            .firstWhere((m) => m?.id == meal.id, orElse: () => meal) ??
+        meal;
+    final updated = await showEditMealSheet(context, latest);
+    if (updated != null && mounted) {
+      await ref.read(nutritionProvider.notifier).updateMeal(updated);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final nutritionState = ref.watch(nutritionProvider);
@@ -208,7 +223,12 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                 return _TypingBubble(isDark: isDark);
               }
               final msg = state.messages[index];
-              return _ChatBubble(message: msg, isDark: isDark);
+              return _ChatBubble(
+                message: msg,
+                isDark: isDark,
+                onEditMeal:
+                    msg.loggedMeal != null ? () => _editMeal(msg.loggedMeal!) : null,
+              );
             },
           ),
         ),
@@ -339,8 +359,10 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                     controller: _textController,
                     textInputAction: TextInputAction.send,
                     onSubmitted: (_) => state.isAnalyzing ? null : _send(),
-                    decoration: const InputDecoration(
-                      hintText: 'Describe food or add photo...',
+                    decoration: InputDecoration(
+                      hintText: _pendingImageBytes != null
+                          ? 'Add portion or ingredient notes (optional)...'
+                          : 'Log meal, ask AI, or correct a portion...',
                       isDense: true,
                     ),
                   ),
@@ -611,6 +633,15 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                             DateHelpers.formatTime(meal.date),
                             style: textTheme.bodySmall,
                           ),
+                          if (meal.isManuallyEdited) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              '· Edited',
+                              style: textTheme.labelSmall?.copyWith(
+                                color: AppColors.textHint,
+                              ),
+                            ),
+                          ],
                           const Spacer(),
                           Text(
                             '${meal.totalCalories.round()} kcal',
@@ -643,6 +674,17 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                             ),
                           ),
                           const SizedBox(width: 8),
+                          InkWell(
+                            onTap: () => _editMeal(meal),
+                            child: Text(
+                              'Edit',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: AppColors.secondaryDark,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
                           InkWell(
                             onTap: () async {
                               final confirmed = await showConfirmDeleteDialog(
@@ -1063,8 +1105,13 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
 class _ChatBubble extends StatelessWidget {
   final NutritionChatMessage message;
   final bool isDark;
+  final VoidCallback? onEditMeal;
 
-  const _ChatBubble({required this.message, required this.isDark});
+  const _ChatBubble({
+    required this.message,
+    required this.isDark,
+    this.onEditMeal,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1118,12 +1165,31 @@ class _ChatBubble extends StatelessWidget {
             Text(message.text, style: textTheme.bodyMedium),
             if (message.loggedMeal != null) ...[
               const SizedBox(height: 6),
-              Text(
-                'Auto-logged as ${message.loggedMeal!.mealType[0].toUpperCase()}${message.loggedMeal!.mealType.substring(1)}',
-                style: textTheme.labelSmall?.copyWith(
-                  color: AppColors.secondaryDark,
-                  fontWeight: FontWeight.w600,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${message.isUpdate ? 'Updated' : 'Auto-logged as'} ${message.loggedMeal!.mealType[0].toUpperCase()}${message.loggedMeal!.mealType.substring(1)}',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: AppColors.secondaryDark,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (onEditMeal != null) ...[
+                    const SizedBox(width: 10),
+                    InkWell(
+                      onTap: onEditMeal,
+                      child: Text(
+                        'Edit',
+                        style: textTheme.labelSmall?.copyWith(
+                          color: AppColors.accentDark,
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ],
             if (message.analysis != null) ...[

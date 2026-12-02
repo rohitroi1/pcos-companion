@@ -32,6 +32,7 @@ class NutritionChatMessage {
   final Uint8List? imageBytes;
   final FoodAnalysisResult? analysis;
   final MealEntry? loggedMeal;
+  final bool isUpdate;
   final DateTime timestamp;
   final bool isError;
 
@@ -42,6 +43,7 @@ class NutritionChatMessage {
     this.imageBytes,
     this.analysis,
     this.loggedMeal,
+    this.isUpdate = false,
     required this.timestamp,
     this.isError = false,
   });
@@ -104,6 +106,11 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
   StreamSubscription<List<MealEntry>>? _mealsSub;
 
   static const String _chatHistoryKey = 'chat_history_food_assistant';
+
+  String get _currentUserId {
+    if (Firebase.apps.isEmpty) return 'local';
+    return FirebaseAuth.instance.currentUser?.uid ?? 'local';
+  }
 
   NutritionNotifier(this._repository, this._gemini)
       : super(_buildInitialState()) {
@@ -202,7 +209,7 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
           id: 'welcome-msg',
           isUser: false,
           text:
-              'Hi! 🌸 Snap a photo of your meal or tell me what you ate (like "2 rotis with palak paneer" or "avocado toast") — I\'ll estimate calories, macros, and auto-file it by time of day.',
+              'Hi! 🌸 Snap a meal photo (add text notes for extra portion/recipe context) or tell me what you ate — you can also ask nutrition questions or ask me to adjust a logged portion anytime.',
           timestamp: DateTime.now(),
         ),
       ],
@@ -277,6 +284,16 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
     final trimmed = text?.trim() ?? '';
     if (trimmed.isEmpty && imageBytes == null) return;
 
+    final recentChatContext = state.messages
+        .where((m) => m.id != 'welcome-msg' && !m.isError)
+        .toList()
+        .reversed
+        .take(8)
+        .toList()
+        .reversed
+        .map((m) => '${m.isUser ? "User" : "Assistant"}: ${m.text}')
+        .toList();
+
     final userMsg = NutritionChatMessage(
       id: _uuid.v4(),
       isUser: true,
@@ -299,18 +316,102 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
         mimeType: mimeType,
         description: trimmed.isNotEmpty ? trimmed : null,
         mealType: mealType,
+        recentChatContext: recentChatContext,
+        recentMeals: state.meals.take(6).toList(),
       );
 
-      final summaryDescription = trimmed.isNotEmpty
-          ? trimmed
-          : analysis.items.map((i) => i.name).join(', ');
+      if (analysis.action == 'chat') {
+        final aiMsg = NutritionChatMessage(
+          id: _uuid.v4(),
+          isUser: false,
+          text: analysis.pcosNotes,
+          analysis: analysis.items.isNotEmpty ? analysis : null,
+          timestamp: now,
+        );
+        final updatedMsgs = [...state.messages, aiMsg];
+        state = state.copyWith(
+          messages: updatedMsgs,
+          isAnalyzing: false,
+        );
+        _saveChatHistory(updatedMsgs);
+        return;
+      }
+
+      if (analysis.action == 'update_meal' && state.meals.isNotEmpty) {
+        final targetId = analysis.targetMealId;
+        final existing = (targetId != null && targetId.isNotEmpty)
+            ? state.meals.cast<MealEntry?>().firstWhere(
+                  (m) => m?.id == targetId,
+                  orElse: () => state.meals.first,
+                )!
+            : state.meals.first;
+
+        final rebuiltDesc = (analysis.updatedDescription != null &&
+                analysis.updatedDescription!.isNotEmpty)
+            ? analysis.updatedDescription!
+            : analysis.items.isNotEmpty
+                ? analysis.items.map((i) => i.name).join(', ')
+                : existing.description;
+
+        final updatedMeal = existing.copyWith(
+          description: rebuiltDesc,
+          totalCalories: analysis.totalCalories,
+          protein: analysis.totalProtein,
+          carbs: analysis.totalCarbs,
+          fat: analysis.totalFat,
+          fiber: analysis.totalFiber,
+          items: analysis.items,
+          pcosNotes: analysis.pcosNotes,
+          suggestion: analysis.suggestion,
+          glycemicIndex: analysis.glycemicIndex,
+        );
+
+        final updatedMeals = state.meals
+            .map((m) => m.id == updatedMeal.id ? updatedMeal : m)
+            .toList();
+        final totals = calculateTodayTotals(updatedMeals);
+
+        final aiMsg = NutritionChatMessage(
+          id: _uuid.v4(),
+          isUser: false,
+          text: analysis.pcosNotes,
+          analysis: analysis,
+          loggedMeal: updatedMeal,
+          isUpdate: true,
+          timestamp: now,
+        );
+
+        final updatedMsgs = [...state.messages, aiMsg];
+        state = state.copyWith(
+          messages: updatedMsgs,
+          meals: updatedMeals,
+          isAnalyzing: false,
+          todayCalories: totals.calories,
+          todayProtein: totals.protein,
+          todayCarbs: totals.carbs,
+          todayFat: totals.fat,
+          todayFiber: totals.fiber,
+        );
+        _saveChatHistory(updatedMsgs);
+
+        await _repository.saveMeal(updatedMeal);
+        return;
+      }
+
+      final summaryDescription = (analysis.updatedDescription != null &&
+              analysis.updatedDescription!.isNotEmpty)
+          ? analysis.updatedDescription!
+          : trimmed.isNotEmpty
+              ? trimmed
+              : analysis.items.map((i) => i.name).join(', ');
 
       final meal = MealEntry(
         id: _uuid.v4(),
-        userId: FirebaseAuth.instance.currentUser?.uid ?? 'local',
+        userId: _currentUserId,
         date: effectiveDate,
         mealType: mealType,
-        description: summaryDescription.isNotEmpty ? summaryDescription : 'Logged meal',
+        description:
+            summaryDescription.isNotEmpty ? summaryDescription : 'Logged meal',
         totalCalories: analysis.totalCalories,
         protein: analysis.totalProtein,
         carbs: analysis.totalCarbs,
@@ -380,7 +481,7 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
     final now = DateTime.now();
     final meal = MealEntry(
       id: _uuid.v4(),
-      userId: FirebaseAuth.instance.currentUser?.uid ?? 'local',
+      userId: _currentUserId,
       date: date,
       mealType: mealType,
       description: description,
@@ -402,6 +503,23 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
       todayFiber: totals.fiber,
     );
     await _repository.saveMeal(meal);
+  }
+
+  /// Updates an existing [MealEntry] and recalculates today's totals.
+  Future<void> updateMeal(MealEntry updatedMeal) async {
+    final updatedMeals = state.meals
+        .map((m) => m.id == updatedMeal.id ? updatedMeal : m)
+        .toList();
+    final totals = calculateTodayTotals(updatedMeals);
+    state = state.copyWith(
+      meals: updatedMeals,
+      todayCalories: totals.calories,
+      todayProtein: totals.protein,
+      todayCarbs: totals.carbs,
+      todayFat: totals.fat,
+      todayFiber: totals.fiber,
+    );
+    await _repository.saveMeal(updatedMeal);
   }
 
   /// Removes a logged meal by [mealId].
