@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 import '../../core/constants/app_constants.dart';
@@ -33,6 +34,7 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final ImagePicker _picker = ImagePicker();
+  final SpeechToText _speech = SpeechToText();
 
   Uint8List? _pendingImageBytes;
   String? _pendingMimeType;
@@ -43,16 +45,21 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
   String _selectedSuggestionCategory = 'All';
   int _planRotationOffset = 0;
   final Set<String> _expandedMealIds = <String>{};
+  bool _speechInitialized = false;
+  bool _isListening = false;
+  String _voiceLocaleId = 'en_IN';
+  String _baseVoicePrefix = '';
 
   static const List<String> _quickPrompts = [
     '2 rotis with palak paneer',
     '1 bowl poha with peanuts',
-    'Avocado toast on sourdough',
+    'Aaj lunch mein dal chawal aur dahi',
     'Masala dosa with sambar',
   ];
 
   @override
   void dispose() {
+    _speech.stop();
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -118,7 +125,102 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
     }
   }
 
+  Future<void> _toggleListening() async {
+    if (_isListening) {
+      await _speech.stop();
+      if (mounted) setState(() => _isListening = false);
+      return;
+    }
+
+    try {
+      if (!_speechInitialized) {
+        _speechInitialized = await _speech.initialize(
+          onStatus: (status) {
+            if (!mounted) return;
+            if (status == 'done' || status == 'notListening') {
+              setState(() => _isListening = false);
+            }
+          },
+          onError: (err) {
+            if (!mounted) return;
+            setState(() => _isListening = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Voice input error: ${err.errorMsg}')),
+            );
+          },
+        );
+      }
+
+      if (!_speechInitialized) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Microphone / speech recognition unavailable. Please check mic permissions.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
+      String? resolvedLocale = _voiceLocaleId;
+      final locales = await _speech.locales();
+      if (locales.isNotEmpty) {
+        final langPrefix = _voiceLocaleId.split('_').first;
+        final exactMatch = locales.where(
+          (l) => l.localeId.toLowerCase() == _voiceLocaleId.toLowerCase(),
+        );
+        final prefixMatch = locales.where(
+          (l) => l.localeId.toLowerCase().startsWith('${langPrefix}_') ||
+              l.localeId.toLowerCase().startsWith('$langPrefix-'),
+        );
+        if (exactMatch.isNotEmpty) {
+          resolvedLocale = exactMatch.first.localeId;
+        } else if (prefixMatch.isNotEmpty) {
+          resolvedLocale = prefixMatch.first.localeId;
+        } else {
+          resolvedLocale = null;
+        }
+      }
+
+      _baseVoicePrefix = _textController.text.trim();
+      setState(() => _isListening = true);
+
+      await _speech.listen(
+        localeId: resolvedLocale,
+        listenFor: const Duration(seconds: 45),
+        pauseFor: const Duration(seconds: 3),
+        listenOptions: SpeechListenOptions(partialResults: true),
+        onResult: (result) {
+          if (!mounted) return;
+          final spoken = result.recognizedWords.trim();
+          final combined =
+              _baseVoicePrefix.isEmpty ? spoken : '$_baseVoicePrefix $spoken';
+          _textController.value = TextEditingValue(
+            text: combined,
+            selection: TextSelection.collapsed(offset: combined.length),
+          );
+          if (result.finalResult) {
+            setState(() => _isListening = false);
+          }
+        },
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isListening = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not start voice input')),
+        );
+      }
+    }
+  }
+
   Future<void> _send([String? overrideText]) async {
+    if (_isListening) {
+      await _speech.stop();
+      if (mounted) setState(() => _isListening = false);
+    }
     final text = overrideText ?? _textController.text;
     final img = _pendingImageBytes;
     final mime = _pendingMimeType;
@@ -294,7 +396,7 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
             ),
           ),
 
-        // Log date selector bar (allows backdating meals)
+        // Log date selector & voice language toggle
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
           child: Row(
@@ -319,6 +421,20 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                   }
                 },
               ),
+              const SizedBox(width: 8),
+              ActionChip(
+                avatar: const Icon(Icons.translate_rounded, size: 15),
+                label: Text(
+                  _voiceLocaleId == 'hi_IN' ? 'Voice: हिंदी' : 'Voice: Hinglish',
+                  style: textTheme.bodySmall,
+                ),
+                onPressed: _isListening
+                    ? null
+                    : () => setState(() {
+                          _voiceLocaleId =
+                              _voiceLocaleId == 'en_IN' ? 'hi_IN' : 'en_IN';
+                        }),
+              ),
             ],
           ),
         ),
@@ -327,7 +443,7 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
         SafeArea(
           top: false,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            padding: const EdgeInsets.fromLTRB(8, 8, 12, 12),
             decoration: BoxDecoration(
               color: isDark ? AppColors.surfaceDark : AppColors.surface,
               boxShadow: [
@@ -341,6 +457,7 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
             child: Row(
               children: [
                 IconButton(
+                  visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.camera_alt_outlined),
                   tooltip: 'Take meal photo',
                   onPressed: state.isAnalyzing
@@ -348,6 +465,7 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                       : () => _pickImage(ImageSource.camera),
                 ),
                 IconButton(
+                  visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.photo_library_outlined),
                   tooltip: 'Choose from gallery',
                   onPressed: state.isAnalyzing
@@ -360,14 +478,32 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                     textInputAction: TextInputAction.send,
                     onSubmitted: (_) => state.isAnalyzing ? null : _send(),
                     decoration: InputDecoration(
-                      hintText: _pendingImageBytes != null
-                          ? 'Add portion or ingredient notes (optional)...'
-                          : 'Log meal, ask AI, or correct a portion...',
+                      hintText: _isListening
+                          ? 'Listening (${_voiceLocaleId == 'hi_IN' ? 'हिंदी' : 'EN / Hinglish'})...'
+                          : _pendingImageBytes != null
+                              ? 'Add notes (EN / Hindi / Hinglish)...'
+                              : 'Speak or type (EN / Hindi / Hinglish)...',
                       isDense: true,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 4),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: _isListening ? 'Stop voice input' : 'Speak meal log',
+                  style: _isListening
+                      ? IconButton.styleFrom(
+                          backgroundColor:
+                              AppColors.error.withValues(alpha: 0.14),
+                          foregroundColor: AppColors.error,
+                        )
+                      : null,
+                  icon: Icon(
+                    _isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                  ),
+                  onPressed: state.isAnalyzing ? null : _toggleListening,
+                ),
+                const SizedBox(width: 4),
                 IconButton.filled(
                   onPressed: state.isAnalyzing ? null : () => _send(),
                   style: IconButton.styleFrom(

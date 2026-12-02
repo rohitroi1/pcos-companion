@@ -233,21 +233,29 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
     return 'snack';
   }
 
-  /// Resolves meal type from explicit keywords in [description] first,
+  /// Resolves meal type from explicit keywords (English, Hinglish, or Hindi) first,
   /// falling back to [inferMealType] based on [time] when not specified.
   static String resolveMealType(String? description, DateTime time) {
     final lower = (description ?? '').toLowerCase();
-    if (RegExp(r'\bbreakfast\b|\bmorning meal\b').hasMatch(lower)) {
+    if (RegExp(r'\b(breakfast|morning meal|nashta|naashta|subah)\b')
+            .hasMatch(lower) ||
+        lower.contains('नाश्ता') ||
+        lower.contains('सुबह')) {
       return 'breakfast';
     }
-    if (RegExp(r'\blunch\b|\bafternoon meal\b').hasMatch(lower)) {
+    if (RegExp(r'\b(lunch|afternoon meal|dopahar|dopehar)\b').hasMatch(lower) ||
+        lower.contains('दोपहर')) {
       return 'lunch';
     }
-    if (RegExp(r'\bdinner\b|\bsupper\b|\bnight meal\b').hasMatch(lower)) {
+    if (RegExp(r'\b(dinner|supper|night meal|raat)\b').hasMatch(lower) ||
+        lower.contains('रात') ||
+        lower.contains('डिनर')) {
       return 'dinner';
     }
-    if (RegExp(r'\bsnack\b|\bpre-?gym\b|\bpost-?gym\b|\bevening shake\b')
-        .hasMatch(lower)) {
+    if (RegExp(r'\b(snack|pre-?gym|post-?gym|evening shake|shaam|chai)\b')
+            .hasMatch(lower) ||
+        lower.contains('शाम') ||
+        lower.contains('चाय')) {
       return 'snack';
     }
     return inferMealType(time);

@@ -148,6 +148,14 @@ void main() {
         NutritionNotifier.resolveMealType('2 rotis and palak paneer', afternoon),
         'lunch',
       );
+      expect(
+        NutritionNotifier.resolveMealType('aaj nashta mein poha khaya', afternoon),
+        'breakfast',
+      );
+      expect(
+        NutritionNotifier.resolveMealType('रात में दाल और रोटी खाई', afternoon),
+        'dinner',
+      );
     });
 
     test('updateMeal replaces matching meal and recalculates today totals',
