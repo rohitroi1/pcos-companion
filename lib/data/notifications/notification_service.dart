@@ -1,9 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
-/// One scheduled weekday reminder slot.
+/// One scheduled daily routine reminder slot.
 class RoutineReminder {
   final int hour;
   final int minute;
@@ -18,10 +19,12 @@ class RoutineReminder {
   });
 }
 
-/// Schedules local weekday routine reminders on Android & iOS (100% free, no server needed).
+/// Schedules local daily routine reminders on Android & iOS (100% free, no server needed).
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
+
+  static const String _enabledPrefsKey = 'notifications_enabled_v1';
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -46,11 +49,11 @@ class NotificationService {
 
   static const AndroidNotificationDetails _androidDetails =
       AndroidNotificationDetails(
-    'pcos_daily_routine',
+    'pcos_daily_routine_v2',
     'Daily Routine Reminders',
-    channelDescription: 'Weekday meal, workout, and lifestyle check-in reminders',
-    importance: Importance.defaultImportance,
-    priority: Priority.defaultPriority,
+    channelDescription: 'Daily meal, workout, and lifestyle check-in reminders',
+    importance: Importance.high,
+    priority: Priority.high,
   );
 
   static const NotificationDetails _notificationDetails = NotificationDetails(
@@ -58,7 +61,28 @@ class NotificationService {
     iOS: DarwinNotificationDetails(),
   );
 
-  Future<void> init() async {
+  Future<bool> isEnabled() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_enabledPrefsKey) ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_enabledPrefsKey, enabled);
+    } catch (_) {}
+    if (enabled) {
+      await scheduleWeekdayRoutine(requestExactIfNeeded: true);
+    } else {
+      await cancelAll();
+    }
+  }
+
+  Future<void> init({bool requestPermissions = true}) async {
     if (kIsWeb || _initialized) return;
 
     tz.initializeTimeZones();
@@ -70,12 +94,11 @@ class NotificationService {
       const InitializationSettings(android: androidInit, iOS: iosInit),
     );
 
-    if (defaultTargetPlatform == TargetPlatform.android) {
+    if (requestPermissions && defaultTargetPlatform == TargetPlatform.android) {
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
       try {
-        await _plugin
-            .resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin>()
-            ?.requestNotificationsPermission();
+        await androidImpl?.requestNotificationsPermission();
       } catch (_) {}
     }
 
@@ -85,7 +108,6 @@ class NotificationService {
   void _setLocalTimezone() {
     try {
       final offset = DateTime.now().timeZoneOffset;
-      // Match India (+05:30) directly, otherwise pick first matching offset location.
       if (offset.inMinutes == 330) {
         tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
         return;
@@ -102,52 +124,76 @@ class NotificationService {
     }
   }
 
-  /// Schedules the 2 gentle reminders (after lunch & before sleep) for Monday through Friday.
-  Future<void> scheduleWeekdayRoutine() async {
+  /// Schedules reminders on startup only when enabled in preferences.
+  Future<void> scheduleIfEnabled() async {
+    if (kIsWeb) return;
+    if (await isEnabled()) {
+      await scheduleWeekdayRoutine();
+    }
+  }
+
+  Future<AndroidScheduleMode> _resolveAndroidScheduleMode({
+    bool requestExactIfNeeded = false,
+  }) async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return AndroidScheduleMode.inexactAllowWhileIdle;
+    }
+    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    if (androidImpl == null) {
+      return AndroidScheduleMode.inexactAllowWhileIdle;
+    }
+    try {
+      var canExact = await androidImpl.canScheduleExactNotifications() ?? false;
+      if (!canExact && requestExactIfNeeded) {
+        await androidImpl.requestExactAlarmsPermission();
+        canExact = await androidImpl.canScheduleExactNotifications() ?? false;
+      }
+      if (canExact) {
+        return AndroidScheduleMode.exactAllowWhileIdle;
+      }
+    } catch (_) {}
+    return AndroidScheduleMode.inexactAllowWhileIdle;
+  }
+
+  /// Schedules daily check-in reminders (2:30 PM & 11:30 PM).
+  Future<void> scheduleWeekdayRoutine({bool requestExactIfNeeded = false}) async {
     if (kIsWeb) return;
     await init();
     await _plugin.cancelAll();
 
-    const weekdays = [
-      DateTime.monday,
-      DateTime.tuesday,
-      DateTime.wednesday,
-      DateTime.thursday,
-      DateTime.friday,
-    ];
+    final scheduleMode = await _resolveAndroidScheduleMode(
+      requestExactIfNeeded: requestExactIfNeeded,
+    );
 
     var id = 100;
     for (final slot in weekdaySchedule) {
-      for (final weekday in weekdays) {
-        final scheduled = _nextInstanceOfWeekdayTime(
-          weekday: weekday,
-          hour: slot.hour,
-          minute: slot.minute,
-        );
-        await _plugin.zonedSchedule(
-          id++,
-          slot.title,
-          slot.body,
-          scheduled,
-          _notificationDetails,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-          matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-        );
-      }
+      final scheduled = _nextInstanceOfTime(
+        hour: slot.hour,
+        minute: slot.minute,
+      );
+      await _plugin.zonedSchedule(
+        id++,
+        slot.title,
+        slot.body,
+        scheduled,
+        _notificationDetails,
+        androidScheduleMode: scheduleMode,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: DateTimeComponents.time,
+      );
     }
   }
 
-  tz.TZDateTime _nextInstanceOfWeekdayTime({
-    required int weekday,
+  tz.TZDateTime _nextInstanceOfTime({
     required int hour,
     required int minute,
   }) {
     final now = tz.TZDateTime.now(tz.local);
     var scheduled =
         tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
-    while (scheduled.weekday != weekday || !scheduled.isAfter(now)) {
+    if (!scheduled.isAfter(now)) {
       scheduled = scheduled.add(const Duration(days: 1));
     }
     return scheduled;
@@ -160,15 +206,49 @@ class NotificationService {
     await _plugin.cancelAll();
   }
 
-  /// Fires an immediate test notification so she can verify it works on her phone.
-  Future<void> sendTestNotification() async {
-    if (kIsWeb) return;
+  /// Fires an immediate test notification and returns a user-facing status note.
+  Future<String> sendTestNotification() async {
+    if (kIsWeb) {
+      return 'Local reminders are supported on Android & iOS.';
+    }
     await init();
+
+    var notificationsAllowed = true;
+    var exactAllowed = true;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      if (androidImpl != null) {
+        notificationsAllowed =
+            await androidImpl.areNotificationsEnabled() ?? true;
+        if (!notificationsAllowed) {
+          notificationsAllowed =
+              await androidImpl.requestNotificationsPermission() ?? false;
+        }
+        exactAllowed =
+            await androidImpl.canScheduleExactNotifications() ?? false;
+        if (!exactAllowed) {
+          await androidImpl.requestExactAlarmsPermission();
+          exactAllowed =
+              await androidImpl.canScheduleExactNotifications() ?? false;
+        }
+      }
+    }
+
+    if (!notificationsAllowed) {
+      return 'Notification permission is blocked in Android Settings.';
+    }
+
+    await scheduleIfEnabled();
     await _plugin.show(
       999,
       'PCOS Companion 🌸',
-      'Your weekday routine reminders are active!',
+      'Your daily routine reminders are active!',
       _notificationDetails,
     );
+
+    return exactAllowed
+        ? 'Test notification sent! Exact daily reminders active.'
+        : 'Test notification sent! Allow "Alarms & reminders" in Android Settings for exact timing.';
   }
 }

@@ -32,6 +32,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _notificationsEnabled = true;
   bool _useMetricUnits = true;
 
+  @override
+  void initState() {
+    super.initState();
+    NotificationService.instance.isEnabled().then((enabled) {
+      if (mounted) {
+        setState(() => _notificationsEnabled = enabled);
+      }
+    });
+  }
+
   Future<void> _editWeight(double currentKg) async {
     final result = await showDialog<String>(
       context: context,
@@ -528,12 +538,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       value: _notificationsEnabled,
                       onChanged: (v) async {
                         setState(() => _notificationsEnabled = v);
-                        if (v) {
-                          await NotificationService.instance
-                              .scheduleWeekdayRoutine();
-                        } else {
-                          await NotificationService.instance.cancelAll();
-                        }
+                        await NotificationService.instance.setEnabled(v);
                       },
                     ),
                   ),
@@ -545,12 +550,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                     title: const Text('Send Test Notification'),
                     onTap: () async {
-                      await NotificationService.instance.sendTestNotification();
+                      final status = await NotificationService.instance
+                          .sendTestNotification();
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Test notification sent!'),
-                          ),
+                          SnackBar(content: Text(status)),
                         );
                       }
                     },

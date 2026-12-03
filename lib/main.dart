@@ -27,10 +27,10 @@ Future<void> main() async {
     ),
   );
 
-  // Schedule local reminders non-blocking after UI attaches so startup never hangs or fails.
+  // Schedule local reminders non-blocking after UI attaches when enabled.
   unawaited(
     NotificationService.instance
-        .scheduleWeekdayRoutine()
+        .scheduleIfEnabled()
         .catchError((_) {}),
   );
 }
