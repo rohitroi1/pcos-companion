@@ -252,7 +252,7 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
       await Future<void>.delayed(const Duration(milliseconds: 100));
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
+          0,
           duration: const Duration(milliseconds: 300),
           curve: Curves.easeOut,
         );
@@ -314,22 +314,33 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
 
     return Column(
       children: [
-        // Chat Messages
+        // Chat Messages (reverse: true keeps the latest messages anchored at the bottom on open)
         Expanded(
-          child: ListView.builder(
-            controller: _scrollController,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            itemCount: state.messages.length + (state.isAnalyzing ? 1 : 0),
-            itemBuilder: (context, index) {
-              if (index == state.messages.length) {
-                return _TypingBubble(isDark: isDark);
-              }
-              final msg = state.messages[index];
-              return _ChatBubble(
-                message: msg,
-                isDark: isDark,
-                onEditMeal:
-                    msg.loggedMeal != null ? () => _editMeal(msg.loggedMeal!) : null,
+          child: Builder(
+            builder: (context) {
+              final totalCount =
+                  state.messages.length + (state.isAnalyzing ? 1 : 0);
+              return ListView.builder(
+                controller: _scrollController,
+                reverse: true,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                itemCount: totalCount,
+                itemBuilder: (context, revIndex) {
+                  if (state.isAnalyzing && revIndex == 0) {
+                    return _TypingBubble(isDark: isDark);
+                  }
+                  final msgIndex = state.messages.length -
+                      1 -
+                      (state.isAnalyzing ? revIndex - 1 : revIndex);
+                  final msg = state.messages[msgIndex];
+                  return _ChatBubble(
+                    message: msg,
+                    isDark: isDark,
+                    onEditMeal: msg.loggedMeal != null
+                        ? () => _editMeal(msg.loggedMeal!)
+                        : null,
+                  );
+                },
               );
             },
           ),
@@ -658,14 +669,6 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                           Text(
                             'of $calorieGoal kcal daily goal',
                             style: textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Fiber: ${selFiber.round()}g / ${fiberGoal}g',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: AppColors.secondaryDark,
-                              fontWeight: FontWeight.w600,
-                            ),
                           ),
                         ],
                       ),

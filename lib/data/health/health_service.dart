@@ -222,8 +222,9 @@ class HealthService {
     } catch (_) {
       // Active energy may not be available on all devices.
     }
-    if (activeCalories == 0 && todaySteps > 0) {
-      activeCalories = (todaySteps * 0.04).roundToDouble();
+    final stepEstimate = (todaySteps * 0.04).roundToDouble();
+    if (todaySteps > 0 && activeCalories < stepEstimate) {
+      activeCalories = stepEstimate;
     }
 
     return HealthSyncSnapshot(

@@ -241,7 +241,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Burned today: $todayTotalBurned kcal (${workoutState.todayCaloriesBurned.round()} workout + ${stepsState.activeCalories.round()} steps)',
+                              'Burned today: $todayTotalBurned kcal (${workoutState.todayCaloriesBurned.round()} workout + ${stepsState.activeCalories.round()} from ${stepsState.todaySteps} steps)',
                               style: textTheme.labelSmall?.copyWith(
                                 color: AppColors.secondaryDark,
                                 fontWeight: FontWeight.w600,
