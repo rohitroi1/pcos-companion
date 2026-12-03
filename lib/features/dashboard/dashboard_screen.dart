@@ -17,6 +17,7 @@ import '../profile/weight_provider.dart';
 import '../steps/steps_provider.dart';
 import '../workout/workout_provider.dart';
 import 'home_ai_chat_card.dart';
+import 'home_consolidated_calendar_card.dart';
 
 /// Home dashboard showing daily summary: cycle status, calories, steps, workouts, macros.
 class DashboardScreen extends ConsumerWidget {
@@ -168,6 +169,10 @@ class DashboardScreen extends ConsumerWidget {
                 ],
               ),
             ),
+            const SizedBox(height: 14),
+
+            // Consolidated Calendar across Food, Workout, Weight & Lifestyle logs
+            const HomeConsolidatedCalendarCard(),
             const SizedBox(height: 14),
 
             // Cycle Status Card

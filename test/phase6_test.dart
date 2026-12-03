@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:pcos_companion/core/utils/data_exporter.dart';
 import 'package:pcos_companion/domain/models/weight_entry.dart';
+import 'package:pcos_companion/features/cycle/lifestyle_provider.dart';
 import 'package:pcos_companion/features/profile/weight_provider.dart';
 
 void main() {
@@ -54,6 +56,39 @@ void main() {
       expect(jsonStr.contains('"todaySteps": 7000'), isTrue);
       expect(jsonStr.contains('62.2'), isTrue);
       expect(csvStr.contains('weight,2026-11-29,weight,62.2,kg'), isTrue);
+    });
+  });
+
+  group('LifestyleNotifier', () {
+    test('persists lifestyle check-ins locally and supports deletion', () async {
+      SharedPreferences.setMockInitialValues({});
+      final date = DateTime(2026, 12, 3);
+      final notifier = LifestyleNotifier();
+
+      await notifier.saveEntry(
+        LifestyleEntry(
+          date: date,
+          sleepQuality: 'fair',
+          stressLevel: 'moderate',
+          alcohol: 'light',
+          cannabisUsed: false,
+          hadSex: true,
+          hadOrgasm: true,
+        ),
+      );
+
+      expect(notifier.forDate(date)?.sleepQuality, 'fair');
+      expect(notifier.forDate(date)?.stressLevel, 'moderate');
+      expect(notifier.forDate(date)?.alcohol, 'light');
+
+      // Reload into a fresh notifier to confirm SharedPreferences persistence.
+      final reloaded = LifestyleNotifier();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(reloaded.forDate(date)?.sleepQuality, 'fair');
+      expect(reloaded.forDate(date)?.hadSex, isTrue);
+
+      await reloaded.deleteEntry(date);
+      expect(reloaded.forDate(date), isNull);
     });
   });
 }

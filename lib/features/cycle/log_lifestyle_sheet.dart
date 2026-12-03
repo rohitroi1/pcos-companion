@@ -56,19 +56,37 @@ class _LogLifestyleSheetState extends State<LogLifestyleSheet> {
   }
 
   Future<void> _submit() async {
+    if (_saving) return;
     setState(() => _saving = true);
-    await widget.onSave(
-      LifestyleEntry(
-        date: _selectedDate,
-        sleepQuality: _sleep,
-        stressLevel: _stress,
-        alcohol: _alcohol,
-        cannabisUsed: _cannabis,
-        hadSex: _hadSex,
-        hadOrgasm: _hadOrgasm,
-      ),
-    );
-    if (mounted) Navigator.pop(context);
+    try {
+      await widget.onSave(
+        LifestyleEntry(
+          date: _selectedDate,
+          sleepQuality: _sleep,
+          stressLevel: _stress,
+          alcohol: _alcohol,
+          cannabisUsed: _cannabis,
+          hadSex: _hadSex,
+          hadOrgasm: _hadOrgasm,
+        ),
+      );
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Lifestyle check-in saved ✓')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not sync check-in: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
   }
 
   @override
