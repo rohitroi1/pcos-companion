@@ -8,7 +8,6 @@ import '../../core/utils/date_helpers.dart';
 import '../../domain/usecases/cycle_predictor.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/macro_bar.dart';
-import '../../shared/widgets/progress_ring.dart';
 import '../../shared/widgets/quick_log_sheet.dart';
 import '../cycle/cycle_provider.dart';
 import '../nutrition/nutrition_provider.dart';
@@ -299,72 +298,6 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 14),
-
-            // Steps Progress Card
-            AppCard(
-              title: 'Daily Steps',
-              icon: Icons.directions_walk_rounded,
-              iconColor: AppColors.secondaryDark,
-              onTap: () => context.push('/steps'),
-              trailing: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.secondaryLight.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  stepsState.status == HealthSyncStatus.connected
-                      ? 'Synced'
-                      : 'Health Connect',
-                  style: textTheme.labelSmall?.copyWith(
-                    color: AppColors.secondaryDark,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              child: Row(
-                children: [
-                  ProgressRing(
-                    progress: stepsState.progress,
-                    size: 96,
-                    strokeWidth: 9,
-                    primaryColor: AppColors.secondaryDark,
-                    secondaryColor: AppColors.secondary,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${(stepsState.progress * 100).round()}%',
-                          style: textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${stepsState.todaySteps} steps',
-                          style: textTheme.headlineSmall,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          stepsState.remainingSteps > 0
-                              ? '${stepsState.remainingSteps} steps to reach your ${stepsState.stepGoal} goal'
-                              : 'Daily goal reached! 🎉',
-                          style: textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
             ),
             const SizedBox(height: 14),
 

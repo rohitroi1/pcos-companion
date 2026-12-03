@@ -144,7 +144,7 @@ class WorkoutNotifier extends StateNotifier<WorkoutState> {
   }
 
   /// Logs a new workout session and syncs to Firestore.
-  Future<void> logWorkout({
+  Future<Workout> logWorkout({
     required DateTime date,
     required String type,
     required int durationMinutes,
@@ -160,9 +160,13 @@ class WorkoutNotifier extends StateNotifier<WorkoutState> {
       intensity: intensity,
     );
 
+    final uid = Firebase.apps.isEmpty
+        ? 'local'
+        : (FirebaseAuth.instance.currentUser?.uid ?? 'local');
+
     final workout = Workout(
       id: _uuid.v4(),
-      userId: FirebaseAuth.instance.currentUser?.uid ?? 'local',
+      userId: uid,
       date: date,
       type: type,
       durationMinutes: durationMinutes,
@@ -176,6 +180,16 @@ class WorkoutNotifier extends StateNotifier<WorkoutState> {
     final updated = [workout, ...state.workouts];
     state = _computeState(updated);
     await _repository.saveWorkout(workout);
+    return workout;
+  }
+
+  /// Updates an existing workout session and recalculates stats.
+  Future<void> updateWorkout(Workout updatedWorkout) async {
+    final updated = state.workouts
+        .map((w) => w.id == updatedWorkout.id ? updatedWorkout : w)
+        .toList();
+    state = _computeState(updated);
+    await _repository.saveWorkout(updatedWorkout);
   }
 
   /// Deletes a workout by [id].

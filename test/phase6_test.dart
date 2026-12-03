@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:pcos_companion/core/utils/data_exporter.dart';
+import 'package:pcos_companion/data/gemini/gemini_workout_service.dart';
 import 'package:pcos_companion/domain/models/weight_entry.dart';
 import 'package:pcos_companion/features/cycle/lifestyle_provider.dart';
 import 'package:pcos_companion/features/profile/weight_provider.dart';
@@ -89,6 +90,55 @@ void main() {
 
       await reloaded.deleteEntry(date);
       expect(reloaded.forDate(date), isNull);
+    });
+  });
+
+  group('GeminiWorkoutService', () {
+    test('tryTemplateFallback maps Chest + Biceps to 60 min and 8 variations', () {
+      final res = GeminiWorkoutService.tryTemplateFallback('Chest + Biceps');
+      expect(res, isNotNull);
+      expect(res!.durationMinutes, 60);
+      expect(res.exercises.length, 8);
+      expect(
+        res.exercises.map((e) => e.name).toList(),
+        containsAll([
+          'Incline Dumbbell Press',
+          'Decline Press',
+          'Chest Flyes',
+          'Flat Dumbbell Press',
+          'Bicep Curls',
+          'Single-Arm Curls',
+          'Reverse Curls',
+          'Hammer Curls',
+        ]),
+      );
+
+      final customDuration = GeminiWorkoutService.tryTemplateFallback(
+        'Back + Triceps 45 min',
+      );
+      expect(customDuration?.durationMinutes, 45);
+      expect(customDuration?.exercises.length, 8);
+    });
+
+    test('parseResponse parses workout update_workout action', () {
+      const jsonStr = '''
+{
+  "action": "update_workout",
+  "targetWorkoutId": "w-1",
+  "type": "strength",
+  "durationMinutes": 50,
+  "intensity": "intense",
+  "exercises": [{"name": "Incline Dumbbell Press", "sets": 3, "reps": 12}],
+  "notes": "Chest + Biceps",
+  "reply": "Updated to 50 min intense."
+}
+''';
+      final parsed = GeminiWorkoutService.parseResponse(jsonStr);
+      expect(parsed.action, 'update_workout');
+      expect(parsed.targetWorkoutId, 'w-1');
+      expect(parsed.durationMinutes, 50);
+      expect(parsed.intensity, 'intense');
+      expect(parsed.exercises.length, 1);
     });
   });
 }

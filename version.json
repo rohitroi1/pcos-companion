@@ -1,6 +1,6 @@
 {
   "versionName": "1.0.0",
-  "buildNumber": 19,
+  "buildNumber": 20,
   "apkUrl": "https://github.com/rohitroi1/pcos-companion/releases/latest/download/app-release.apk",
   "notes": "Includes Home Screen Widgets, Calendar History for Meals/Steps/Workouts, Auto-Sync Steps, and Persistent Partner View."
 }

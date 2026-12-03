@@ -9,10 +9,12 @@ import '../../core/utils/date_helpers.dart';
 import '../../domain/usecases/cycle_predictor.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/confirm_delete_dialog.dart';
+import '../../shared/widgets/progress_ring.dart';
 import '../cycle/cycle_provider.dart';
 import '../profile/user_profile_provider.dart';
 import '../steps/steps_provider.dart';
 import 'log_workout_sheet.dart';
+import 'workout_ai_chat_card.dart';
 import 'workout_provider.dart';
 
 /// Phase 3: Workout Tracker screen with multi-month calendar, streak, templates, and history.
@@ -159,53 +161,82 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Steps & Combined Daily Calorie Burn Card
+            // Daily Steps Counter & Calorie Burn Card (moved from Home tab)
             AppCard(
-              title: 'Today\'s Steps & Calorie Burn',
+              title: 'Daily Steps',
               icon: Icons.directions_walk_rounded,
               iconColor: AppColors.secondaryDark,
               onTap: () => context.push('/steps'),
-              trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+              trailing: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.secondaryLight.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  stepsState.status == HealthSyncStatus.connected
+                      ? 'Synced'
+                      : 'Health Connect',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: AppColors.secondaryDark,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        '${stepsState.todaySteps} / ${stepsState.stepGoal} steps',
-                        style: textTheme.titleMedium,
+                      ProgressRing(
+                        progress: stepsState.progress,
+                        size: 86,
+                        strokeWidth: 8,
+                        primaryColor: AppColors.secondaryDark,
+                        secondaryColor: AppColors.secondary,
+                        child: Text(
+                          '${(stepsState.progress * 100).round()}%',
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                      Text(
-                        '+${stepsState.activeCalories.round()} kcal',
-                        style: textTheme.labelLarge?.copyWith(
-                          color: AppColors.secondaryDark,
-                          fontWeight: FontWeight.w700,
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${stepsState.todaySteps} steps',
+                              style: textTheme.headlineSmall,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              stepsState.remainingSteps > 0
+                                  ? '${stepsState.remainingSteps} steps left to ${stepsState.stepGoal} goal'
+                                  : 'Daily goal reached! 🎉',
+                              style: textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Burned today: $todayTotalBurned kcal (${workoutState.todayCaloriesBurned.round()} workout + ${stepsState.activeCalories.round()} steps)',
+                              style: textTheme.labelSmall?.copyWith(
+                                color: AppColors.secondaryDark,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      value: stepsState.progress,
-                      minHeight: 8,
-                      backgroundColor:
-                          AppColors.secondary.withValues(alpha: 0.2),
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppColors.secondaryDark,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Total burned today: $todayTotalBurned kcal (${workoutState.todayCaloriesBurned.round()} workout + ${stepsState.activeCalories.round()} steps)',
-                    style: textTheme.bodySmall,
-                  ),
                 ],
               ),
             ),
+            const SizedBox(height: 14),
+
+            // AI Workout Logger Chat
+            const WorkoutAiChatCard(),
             const SizedBox(height: 14),
 
             // Phase-aware PCOS Workout Tip
