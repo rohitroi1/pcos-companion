@@ -167,21 +167,43 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
               icon: Icons.directions_walk_rounded,
               iconColor: AppColors.secondaryDark,
               onTap: () => context.push('/steps'),
-              trailing: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.secondaryLight.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  stepsState.status == HealthSyncStatus.connected
-                      ? 'Synced'
-                      : 'Health Connect',
-                  style: textTheme.labelSmall?.copyWith(
-                    color: AppColors.secondaryDark,
-                    fontWeight: FontWeight.w600,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    tooltip: 'Sync steps now',
+                    onPressed: stepsState.status == HealthSyncStatus.syncing
+                        ? null
+                        : () => ref
+                            .read(stepsProvider.notifier)
+                            .connectAndSync(),
+                    icon: const Icon(
+                      Icons.sync_rounded,
+                      color: AppColors.secondaryDark,
+                    ),
                   ),
-                ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.secondaryLight.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      stepsState.status == HealthSyncStatus.connected
+                          ? 'Synced'
+                          : stepsState.status == HealthSyncStatus.syncing
+                              ? 'Syncing...'
+                              : 'Health Connect',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: AppColors.secondaryDark,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

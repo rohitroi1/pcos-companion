@@ -24,6 +24,14 @@ class _StepsScreenState extends ConsumerState<StepsScreen> {
   DateTime _focusedDay = DateTime.now();
   CalendarFormat _calendarFormat = CalendarFormat.month;
 
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref.read(stepsProvider.notifier).autoSyncIfConnected(),
+    );
+  }
+
   DateTime _norm(DateTime d) => DateTime(d.year, d.month, d.day);
 
   Future<void> _showManualStepsDialog(
@@ -80,8 +88,12 @@ class _StepsScreenState extends ConsumerState<StepsScreen> {
       appBar: AppBar(
         title: const Text('Steps & Health Sync'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      body: RefreshIndicator(
+        onRefresh: () =>
+            ref.read(stepsProvider.notifier).syncFromHealthPlatform(),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -201,7 +213,9 @@ class _StepsScreenState extends ConsumerState<StepsScreen> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Auto-syncs when you open the app and every 5 minutes. Note: Samsung Health pushes step batches to Health Connect periodically.',
+                    stepsState.lastSyncedAt != null
+                        ? 'Last synced ${DateHelpers.formatTime(stepsState.lastSyncedAt!)} · Auto-syncs every minute on phone and syncs to your account for Web.'
+                        : 'Auto-syncs on app resume & every minute on phone, and syncs to your account for Web.',
                     style: textTheme.bodySmall?.copyWith(fontSize: 11),
                   ),
                 ],
@@ -419,6 +433,7 @@ class _StepsScreenState extends ConsumerState<StepsScreen> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

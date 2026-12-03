@@ -95,7 +95,7 @@ class StepsNotifier extends StateNotifier<StepsState> with WidgetsBindingObserve
       // Safe no-op in pure unit tests without widget binding.
     }
     _autoSyncTimer = Timer.periodic(
-      const Duration(minutes: 5),
+      const Duration(minutes: 1),
       (_) => autoSyncIfConnected(),
     );
   }
@@ -113,7 +113,7 @@ class StepsNotifier extends StateNotifier<StepsState> with WidgetsBindingObserve
     if (state.status == HealthSyncStatus.syncing) return;
     final now = DateTime.now();
     if (_lastAutoSyncAttempt != null &&
-        now.difference(_lastAutoSyncAttempt!) < const Duration(seconds: 30)) {
+        now.difference(_lastAutoSyncAttempt!) < const Duration(seconds: 10)) {
       return;
     }
     _lastAutoSyncAttempt = now;
@@ -134,6 +134,14 @@ class StepsNotifier extends StateNotifier<StepsState> with WidgetsBindingObserve
     _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
       if (user != null) {
         _subscribeSteps(user.uid);
+        // Push any steps synced locally before auth finished restoring.
+        final nonZero = <DateTime, int>{
+          for (final e in state.weeklySteps.entries)
+            if (e.value > 0) e.key: e.value,
+        };
+        if (nonZero.isNotEmpty) {
+          unawaited(_saveStepsToFirestore(nonZero));
+        }
       } else {
         _stepsSub?.cancel();
         _stepsSub = null;
@@ -156,9 +164,12 @@ class StepsNotifier extends StateNotifier<StepsState> with WidgetsBindingObserve
         final updatedWeekly = Map<DateTime, int>.from(state.weeklySteps);
         final updatedHistory = Map<DateTime, int>.from(state.historySteps);
         var todaySteps = state.todaySteps;
+        var lastSyncedAt = state.lastSyncedAt;
+
         for (final doc in snap.docs) {
           final parsed = DateTime.tryParse(doc.id);
-          final steps = (doc.data()['steps'] as num?)?.toInt();
+          final data = doc.data();
+          final steps = (data['steps'] as num?)?.toInt();
           if (parsed == null || steps == null) continue;
           final day = DateTime(parsed.year, parsed.month, parsed.day);
           updatedHistory[day] = steps;
@@ -166,10 +177,16 @@ class StepsNotifier extends StateNotifier<StepsState> with WidgetsBindingObserve
             updatedWeekly[day] = steps;
           }
           if (day == today) {
-            // Keep fresher Health Connect steps if already synced higher today.
             if (state.status != HealthSyncStatus.connected ||
                 steps > todaySteps) {
               todaySteps = steps;
+            }
+            final rawTs = data['updatedAt'];
+            if (rawTs is Timestamp) {
+              final remoteTime = rawTs.toDate();
+              if (lastSyncedAt == null || remoteTime.isAfter(lastSyncedAt)) {
+                lastSyncedAt = remoteTime;
+              }
             }
           }
         }
@@ -178,6 +195,7 @@ class StepsNotifier extends StateNotifier<StepsState> with WidgetsBindingObserve
           activeCalories: (todaySteps * 0.04).roundToDouble(),
           weeklySteps: updatedWeekly,
           historySteps: updatedHistory,
+          lastSyncedAt: lastSyncedAt,
         );
       },
       onError: (_) {
@@ -187,7 +205,7 @@ class StepsNotifier extends StateNotifier<StepsState> with WidgetsBindingObserve
   }
 
   Future<void> _saveStepsToFirestore(Map<DateTime, int> daySteps) async {
-    if (Firebase.apps.isEmpty) return;
+    if (Firebase.apps.isEmpty || daySteps.isEmpty) return;
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
     try {
@@ -208,9 +226,9 @@ class StepsNotifier extends StateNotifier<StepsState> with WidgetsBindingObserve
           SetOptions(merge: true),
         );
       }
-      await batch.commit();
+      await batch.commit().timeout(const Duration(seconds: 6));
     } catch (_) {
-      // Ignore offline write errors; Firestore will sync when online.
+      // Offline writes stay queued in Firestore cache and sync automatically once online.
     }
   }
 
@@ -302,14 +320,31 @@ class StepsNotifier extends StateNotifier<StepsState> with WidgetsBindingObserve
     }
     try {
       final snapshot = await _healthService.fetchWeeklySnapshot();
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final keepHigherLocalToday = snapshot.todaySteps == 0 &&
+          state.todaySteps > 0 &&
+          state.lastSyncedAt != null &&
+          DateHelpers.isToday(state.lastSyncedAt!);
+
+      final effectiveTodaySteps =
+          keepHigherLocalToday ? state.todaySteps : snapshot.todaySteps;
+      final effectiveCalories = keepHigherLocalToday
+          ? state.activeCalories
+          : snapshot.todayActiveCalories;
+
       final mergedWeekly = snapshot.weeklySteps.isNotEmpty
-          ? snapshot.weeklySteps
-          : state.weeklySteps;
+          ? Map<DateTime, int>.from(snapshot.weeklySteps)
+          : Map<DateTime, int>.from(state.weeklySteps);
+      if (effectiveTodaySteps > 0) {
+        mergedWeekly[today] = effectiveTodaySteps;
+      }
+
       final mergedHistory = Map<DateTime, int>.from(state.historySteps)
         ..addAll(mergedWeekly);
       state = state.copyWith(
-        todaySteps: snapshot.todaySteps,
-        activeCalories: snapshot.todayActiveCalories,
+        todaySteps: effectiveTodaySteps,
+        activeCalories: effectiveCalories,
         weeklySteps: mergedWeekly,
         historySteps: mergedHistory,
         status: HealthSyncStatus.connected,

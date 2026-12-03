@@ -86,6 +86,58 @@ class HealthService {
     return result ?? false;
   }
 
+  /// Computes an accurate step total by combining Health Connect's aggregate total
+  /// with interval-deduplicated per-source sums (catching cases where Samsung Health
+  /// intervals are under-reported by default Health Connect aggregation without
+  /// double-counting overlapping phone + watch intervals).
+  static int resolveBestStepCount(
+    int aggregatedSteps,
+    List<({String sourceKey, DateTime start, DateTime end, double steps})>
+        rawPoints,
+  ) {
+    if (rawPoints.isEmpty) return aggregatedSteps;
+
+    final bySource =
+        <String, List<({DateTime start, DateTime end, double steps})>>{};
+    for (final pt in rawPoints) {
+      if (pt.steps <= 0) continue;
+      final key = pt.sourceKey.trim().isEmpty ? 'unknown' : pt.sourceKey.trim();
+      bySource.putIfAbsent(key, () => []).add((
+        start: pt.start,
+        end: pt.end,
+        steps: pt.steps,
+      ));
+    }
+
+    var bestSourceTotal = 0;
+    for (final list in bySource.values) {
+      list.sort((a, b) => a.start.compareTo(b.start));
+      double sum = 0;
+      DateTime? mergedEnd;
+      double overlapBest = 0;
+
+      for (final seg in list) {
+        if (mergedEnd == null || !seg.start.isBefore(mergedEnd)) {
+          // Non-overlapping interval: commit any prior overlap winner and start new window.
+          sum += overlapBest;
+          overlapBest = seg.steps;
+          mergedEnd = seg.end;
+        } else {
+          // Overlapping interval from same app (e.g., phone + watch): keep higher count.
+          if (seg.steps > overlapBest) overlapBest = seg.steps;
+          if (seg.end.isAfter(mergedEnd)) mergedEnd = seg.end;
+        }
+      }
+      sum += overlapBest;
+      final rounded = sum.round();
+      if (rounded > bestSourceTotal) {
+        bestSourceTotal = rounded;
+      }
+    }
+
+    return bestSourceTotal > aggregatedSteps ? bestSourceTotal : aggregatedSteps;
+  }
+
   /// Reads today's steps, active calories, and daily steps for the past 7 days.
   Future<HealthSyncSnapshot> fetchWeeklySnapshot() async {
     if (!isPlatformSupported) {
@@ -99,9 +151,53 @@ class HealthService {
     await _ensureConfigured();
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
+    final weekStart = todayStart.subtract(const Duration(days: 6));
 
-    final todaySteps =
-        await _health.getTotalStepsInInterval(todayStart, now) ?? 0;
+    // Fetch raw step points once across all 7 days to reconcile Samsung Health
+    // records with Health Connect aggregate counts.
+    final rawByDay = <DateTime,
+        List<({String sourceKey, DateTime start, DateTime end, double steps})>>{};
+    try {
+      final points = await _health.getHealthDataFromTypes(
+        types: const [HealthDataType.STEPS],
+        startTime: weekStart,
+        endTime: now,
+      );
+      for (final p in points) {
+        final val = p.value;
+        if (val is NumericHealthValue) {
+          final dayKey =
+              DateTime(p.dateFrom.year, p.dateFrom.month, p.dateFrom.day);
+          final sourceKey =
+              p.sourceId.isNotEmpty ? p.sourceId : p.sourceName;
+          rawByDay.putIfAbsent(dayKey, () => []).add((
+            sourceKey: sourceKey,
+            start: p.dateFrom,
+            end: p.dateTo,
+            steps: val.numericValue.toDouble(),
+          ));
+        }
+      }
+    } catch (_) {
+      // Fallback safely to aggregate counts if point query is restricted.
+    }
+
+    // Past 7 days step counts
+    final weeklySteps = <DateTime, int>{};
+    for (var i = 6; i >= 0; i--) {
+      final dayStart = todayStart.subtract(Duration(days: i));
+      final dayEnd = i == 0 ? now : dayStart.add(const Duration(days: 1));
+      final agg =
+          await _health.getTotalStepsInInterval(dayStart, dayEnd) ?? 0;
+      weeklySteps[dayStart] =
+          resolveBestStepCount(agg, rawByDay[dayStart] ?? const []);
+    }
+
+    final todaySteps = weeklySteps[todayStart] ??
+        resolveBestStepCount(
+          await _health.getTotalStepsInInterval(todayStart, now) ?? 0,
+          rawByDay[todayStart] ?? const [],
+        );
 
     // Active calories today (fallback to step-based estimate if not granted/unavailable)
     double activeCalories = 0;
@@ -128,15 +224,6 @@ class HealthService {
     }
     if (activeCalories == 0 && todaySteps > 0) {
       activeCalories = (todaySteps * 0.04).roundToDouble();
-    }
-
-    // Past 7 days step counts
-    final weeklySteps = <DateTime, int>{};
-    for (var i = 6; i >= 0; i--) {
-      final dayStart = todayStart.subtract(Duration(days: i));
-      final dayEnd = i == 0 ? now : dayStart.add(const Duration(days: 1));
-      final steps = await _health.getTotalStepsInInterval(dayStart, dayEnd) ?? 0;
-      weeklySteps[dayStart] = steps;
     }
 
     return HealthSyncSnapshot(
