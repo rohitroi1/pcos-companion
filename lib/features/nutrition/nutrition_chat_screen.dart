@@ -372,13 +372,17 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
             alignment: Alignment.centerLeft,
             child: Stack(
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.memory(
-                    _pendingImageBytes!,
-                    width: 72,
-                    height: 72,
-                    fit: BoxFit.cover,
+                GestureDetector(
+                  onTap: () =>
+                      _openFullScreenImage(context, _pendingImageBytes!),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.memory(
+                      _pendingImageBytes!,
+                      width: 72,
+                      height: 72,
+                      fit: BoxFit.cover,
+                    ),
                   ),
                 ),
                 Positioned(
@@ -486,8 +490,10 @@ class _NutritionChatScreenState extends ConsumerState<NutritionChatScreen> {
                 Expanded(
                   child: TextField(
                     controller: _textController,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => state.isAnalyzing ? null : _send(),
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
+                    minLines: 1,
+                    maxLines: 5,
                     decoration: InputDecoration(
                       hintText: _isListening
                           ? 'Listening (${_voiceLocaleId == 'hi_IN' ? 'हिंदी' : 'EN / Hinglish'})...'
@@ -1290,13 +1296,53 @@ class _ChatBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (message.imageBytes != null) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.memory(
-                  message.imageBytes!,
-                  height: 150,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
+              GestureDetector(
+                onTap: () => _openFullScreenImage(context, message.imageBytes!),
+                child: Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.memory(
+                        message.imageBytes!,
+                        height: 160,
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    Positioned(
+                      right: 8,
+                      bottom: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.zoom_in_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'View',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 8),
@@ -1489,4 +1535,38 @@ class _TypingBubble extends StatelessWidget {
       ),
     );
   }
+}
+
+void _openFullScreenImage(BuildContext context, Uint8List bytes) {
+  showDialog<void>(
+    context: context,
+    barrierColor: Colors.black87,
+    builder: (ctx) => Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: Stack(
+        children: [
+          Center(
+            child: InteractiveViewer(
+              minScale: 0.8,
+              maxScale: 4.5,
+              child: Image.memory(bytes, fit: BoxFit.contain),
+            ),
+          ),
+          Positioned(
+            top: MediaQuery.paddingOf(ctx).top + 8,
+            right: 12,
+            child: IconButton.filled(
+              style: IconButton.styleFrom(
+                backgroundColor: Colors.black54,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx),
+              icon: const Icon(Icons.close_rounded),
+              tooltip: 'Close',
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -121,35 +122,51 @@ class NutritionNotifier extends StateNotifier<NutritionState> {
   Future<void> _loadChatHistory() async {
     final saved = await ChatHistoryStore.load(_chatHistoryKey);
     if (saved.isEmpty) return;
-    final restored = saved
-        .map(
-          (e) => NutritionChatMessage(
-            id: e['id'] as String? ?? _uuid.v4(),
-            isUser: e['isUser'] as bool? ?? false,
-            text: e['text'] as String? ?? '',
-            timestamp: DateTime.tryParse(e['ts'] as String? ?? '') ??
-                DateTime.now(),
-            isError: e['isError'] as bool? ?? false,
-          ),
-        )
-        .toList();
+    final restored = saved.map((e) {
+      Uint8List? imgBytes;
+      final b64 = e['imgB64'] as String?;
+      if (b64 != null && b64.isNotEmpty) {
+        try {
+          imgBytes = base64Decode(b64);
+        } catch (_) {}
+      }
+      return NutritionChatMessage(
+        id: e['id'] as String? ?? _uuid.v4(),
+        isUser: e['isUser'] as bool? ?? false,
+        text: e['text'] as String? ?? '',
+        imageBytes: imgBytes,
+        timestamp:
+            DateTime.tryParse(e['ts'] as String? ?? '') ?? DateTime.now(),
+        isError: e['isError'] as bool? ?? false,
+      );
+    }).toList();
     state = state.copyWith(messages: [state.messages.first, ...restored]);
   }
 
   void _saveChatHistory(List<NutritionChatMessage> msgs) {
-    final toSave = msgs
-        .where((m) => m.id != 'welcome-msg')
-        .map(
-          (m) => {
-            'id': m.id,
-            'isUser': m.isUser,
-            'text': m.text,
-            'ts': m.timestamp.toIso8601String(),
-            'isError': m.isError,
-          },
-        )
-        .toList();
-    unawaited(ChatHistoryStore.save(_chatHistoryKey, toSave));
+    final filtered = msgs.where((m) => m.id != 'welcome-msg').toList();
+    var remainingImages = 12;
+    final encodedReversed = <Map<String, dynamic>>[];
+
+    for (final m in filtered.reversed) {
+      String? imgB64;
+      if (m.imageBytes != null && remainingImages > 0) {
+        imgB64 = base64Encode(m.imageBytes!);
+        remainingImages--;
+      }
+      encodedReversed.add({
+        'id': m.id,
+        'isUser': m.isUser,
+        'text': m.text,
+        if (imgB64 != null) 'imgB64': imgB64,
+        'ts': m.timestamp.toIso8601String(),
+        'isError': m.isError,
+      });
+    }
+
+    unawaited(
+      ChatHistoryStore.save(_chatHistoryKey, encodedReversed.reversed.toList()),
+    );
   }
 
   void _initSync() {
